@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "scripts": [
+    { "id": "verify", "name": "Verify", "command": "just verify", "icon": "test", "runOnWorktreeCreate": false },
+    { "id": "test", "name": "Test", "command": "just test", "icon": "test", "runOnWorktreeCreate": false },
+    { "id": "build-local", "name": "Build local", "command": "just build-local", "icon": "build", "runOnWorktreeCreate": false, "async": true },
+    { "id": "smoke", "name": "Smoke", "command": "just smoke", "icon": "play", "runOnWorktreeCreate": false }
+  ]
+}
