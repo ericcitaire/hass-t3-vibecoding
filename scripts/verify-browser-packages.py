@@ -2,15 +2,23 @@
 """Compare the add-on's browser packages with T3 Code's own list.
 
 T3 embeds the Debian packages its headless preview browser needs in the
-`DEBIAN_PACKAGES` constant of the `t3 browser setup` command. This script
-extracts that list from a T3 binary and compares it with
-`t3_vibecoding/browser-packages.txt`.
+`t3 browser setup` command. This script extracts that list from a T3 binary
+and compares it with `t3_vibecoding/browser-packages.txt`.
+
+The embedded list is an array of alternatives, one group per library:
+
+    [["libnss3"], ["libglib2.0-0t64", "libglib2.0-0"], ...]
+
+Minification rewrites its surrounding constant between releases (0.1.14 used
+`DEBIAN_PACKAGES = [` with double quotes, 0.1.15 used `$U=[[` with backticks),
+so the list is located by its contents rather than by the constant's name.
 
 Run locally with a binary from the installed npm package:
 
     python3 scripts/verify-browser-packages.py --binary /path/to/t3
 
-CI installs `t3@<T3_VERSION>` and passes the resolved binary.
+CI installs `t3@<T3_VERSION>`, runs it once so it downloads the platform
+binary, and passes that binary.
 """
 
 from __future__ import annotations
@@ -27,29 +35,112 @@ import addon_versions
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "t3_vibecoding" / "Dockerfile"
 PACKAGES = ROOT / "t3_vibecoding" / "browser-packages.txt"
+ADR = ROOT / "docs" / "adr" / "0001-preview-browser-system-libs.md"
 
-MARKER = b"DEBIAN_PACKAGES = ["
-GROUP_LINE = re.compile(r'^\s*\[(?P<names>"[^"]+"(?:\s*,\s*"[^"]+")*)\]\s*,?\s*$')
+# Start of the array-of-arrays literal, whatever quotes the minifier picked.
+ARRAY_START = re.compile(rb'\[\s*\[\s*["`](?P<first>[^"`\s]{1,64})["`]')
+# Debian binary package names: lowercase letters, digits, plus, minus, dot.
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]*\Z")
+# Chromium always links against NSS, so its package anchors the list.
+ANCHOR = "libnss3"
+WINDOW = 8192
+
+
+class PackageListError(ValueError):
+    """T3's embedded browser package list could not be read."""
+
+
+def _parse_groups(text: str) -> list[list[str]] | None:
+    """Parse one `[[...], [...]]` literal at the start of `text`."""
+
+    groups: list[list[str]] = []
+    current: list[str] | None = None
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char in ('"', "`"):
+            end = text.find(char, index + 1)
+            if end < 0:
+                return None
+            token = text[index + 1 : end]
+            if current is None or not token:
+                return None
+            current.append(token)
+            index = end + 1
+            continue
+        if char == "[":
+            depth += 1
+            if depth == 2:
+                current = []
+            elif depth > 2:
+                return None
+        elif char == "]":
+            depth -= 1
+            if depth == 1:
+                if current is None:
+                    return None
+                groups.append(current)
+                current = None
+            elif depth == 0:
+                return groups or None
+            elif depth < 0:
+                return None
+        elif char.isspace() or char == ",":
+            pass
+        else:
+            return None
+        index += 1
+    return None
+
+
+def _missing_list(binary: Path, data: bytes) -> str:
+    lines = [
+        f"Could not find T3's browser package list in {binary}.",
+        "Expected the array behind `t3 browser setup`, which contains "
+        f"{ANCHOR!r}.",
+        "T3 changed how it bundles that list (0.1.15 renamed and minified the "
+        "constant), so the extraction in "
+        f"{Path(__file__).name} no longer matches.",
+        f"Update it for the new shape; see {ADR.relative_to(ROOT)}.",
+    ]
+    if data.startswith(b"#!"):
+        lines.append(
+            "This path is a script, probably the `t3` npm launcher: run "
+            "`t3 --version` once so it downloads the platform binary, then "
+            "pass that binary instead."
+        )
+    return "\n".join(lines)
 
 
 def extract_groups(binary: Path) -> list[list[str]]:
-    data = binary.read_bytes()
-    offset = data.find(MARKER)
-    if offset < 0:
-        raise ValueError("DEBIAN_PACKAGES not found in the T3 binary")
+    try:
+        data = binary.read_bytes()
+    except OSError as error:
+        raise PackageListError(
+            f"Could not read the T3 binary {binary}: {error.strerror or error}"
+        ) from error
 
-    start = offset + len(MARKER)
-    groups: list[list[str]] = []
-    for line in data[start : start + 8192].decode("utf-8", "replace").splitlines():
-        match = GROUP_LINE.match(line)
-        if match is None:
-            if groups:
-                break
-            if line.strip():
-                break
+    candidates: list[list[list[str]]] = []
+    for match in ARRAY_START.finditer(data):
+        window = data[match.start() : match.start() + WINDOW]
+        groups = _parse_groups(window.decode("utf-8", "replace"))
+        if groups is None:
             continue
-        groups.append(re.findall(r'"([^"]+)"', match.group("names")))
-    return groups
+        if not all(PACKAGE.match(name) for group in groups for name in group):
+            continue
+        candidates.append(groups)
+
+    anchored = [
+        groups
+        for groups in candidates
+        if any(ANCHOR in group for group in groups)
+    ]
+    if not anchored:
+        raise PackageListError(_missing_list(binary, data))
+    # Other arrays of strings exist in the binary; the browser list is the
+    # longest anchored one.
+    return max(anchored, key=len)
 
 
 def read_packages(path: Path) -> list[str]:
@@ -74,11 +165,14 @@ def main() -> int:
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
-    groups = extract_groups(args.binary)
-    packages = read_packages(args.packages)
-    if not groups:
-        print("Could not extract DEBIAN_PACKAGES from the T3 binary.", file=sys.stderr)
+
+    try:
+        groups = extract_groups(args.binary)
+    except PackageListError as error:
+        print(error, file=sys.stderr)
         return 1
+
+    packages = read_packages(args.packages)
 
     errors: list[str] = []
     for group in groups:
