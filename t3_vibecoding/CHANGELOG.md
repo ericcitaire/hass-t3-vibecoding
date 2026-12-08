@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.20.0
+
 ### Fixed
 
 - Disable T3 Code's *Keep awake while agents work* setting by default. Its
@@ -9,6 +11,23 @@
   does not run, so T3 Code retried it with an exponential backoff and logged
   `keep-awake sleep inhibitor stopped` during every agent run. A value chosen in
   the T3 Code UI or through `t3_settings_json` still wins.
+
+### Bundled components
+
+- Update `@opencode/cli` from 2.4.2 to **2.4.5** (the `OPENCODE_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@opencode/cli/v/2.4.5
+- Update `t3` from 0.1.13 to **0.1.14** (the `T3_VERSION` build arg default).
+  Release notes: https://www.npmjs.com/package/t3/v/0.1.14
+- Update `@anthropic-ai/claude-code` from 2.1.332 to **2.1.337** (the
+  `CLAUDE_CODE_VERSION` build arg default). Release notes:
+  https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.337
+- Update `@openai/codex` from 0.172.0 to **0.174.0** (the `CODEX_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@openai/codex/v/0.174.0
+- Update `@github/copilot` from 1.0.117 to **1.0.122** (the `COPILOT_VERSION`
+  build arg default). Release notes:
+  https://www.npmjs.com/package/@github/copilot/v/1.0.122
 
 ## 0.19.2
 
