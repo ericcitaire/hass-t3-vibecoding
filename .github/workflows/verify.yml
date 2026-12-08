@@ -78,15 +78,19 @@ jobs:
       - name: Compare browser packages with T3
         run: |
           T3_VERSION="$(python3 scripts/addon-info.py arg T3_VERSION)"
-          # t3 >= 0.1.1 installs the binary into $T3CODE_HOME; older releases
-          # ship the platform package under @t3code/. Search both, newest first.
-          mkdir -p "${RUNNER_TEMP}/t3-home"
-          T3_BINARY="$(find "${RUNNER_TEMP}/t3-home" "${RUNNER_TEMP}/t3" \
-            -type f -name t3 -perm -u+x -print -quit)"
+          # t3 >= 0.1.1 installs the binary into
+          # $T3CODE_HOME/runtime/versions/<version>; older releases ship the
+          # platform package under @t3code/ in the npm tree.
+          T3_BINARY="${RUNNER_TEMP}/t3-home/runtime/versions/${T3_VERSION}/t3"
+          if [ ! -x "${T3_BINARY}" ]; then
+            T3_BINARY="$(find "${RUNNER_TEMP}/t3" \
+              -type f -name t3 -perm -u+x -print -quit)"
+          fi
           if [ ! -x "${T3_BINARY}" ]; then
             echo "no t3 executable found for ${T3_VERSION}" >&2
             exit 1
           fi
+          echo "Checking browser packages against ${T3_BINARY}"
           python3 scripts/verify-browser-packages.py --binary "${T3_BINARY}"
 
   lint-shell:
