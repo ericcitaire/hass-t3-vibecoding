@@ -28,3 +28,19 @@ Canonical labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-hu
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Commands and T3 scripts
+
+The [`justfile`](justfile) is the source of truth (`just --list`):
+
+- `just verify` — options and version metadata checks.
+- `just test` — startup, credentials, and Python unit tests.
+- `just build-local` — build the add-on image locally with Docker.
+- `just smoke` — fast startup smoke test.
+- `just verify-browser-packages <t3-binary>` — compare browser package lists.
+
+[`t3.scripts.json`](t3.scripts.json) maps the zero-argument recipes to T3
+project scripts. On a new environment, find the project with
+`t3_project_list`, then apply its `scripts` array with `t3_project_update`
+(it replaces the whole list). T3 scripts are not
+versioned; this file is. `just` must be installed (`cargo install just`).
