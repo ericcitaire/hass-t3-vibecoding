@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Bundle `just` (the command runner, https://just.systems/) from Debian, so
+  agents and the integrated terminal can run a workspace's `justfile` recipes.
+  It is not version-tracked: like `make` or `gcc`, it follows the base image.
+
 ### Fixed
 
 - Disable T3 Code's *Keep awake while agents work* setting by default. Its

@@ -22,6 +22,7 @@ RUN apt-get update \
       ca-certificates curl gnupg git jq ripgrep fd-find less vim nano bash-completion \
       sqlite3 xclip xsel wl-clipboard xvfb \
       build-essential python3 python3-pip python3-yaml unzip xz-utils \
+      just \
       poppler-utils python3-pil python3-pymupdf python3-reportlab \
       procps openssh-client \
       $(cat /tmp/t3-browser-packages.txt) \

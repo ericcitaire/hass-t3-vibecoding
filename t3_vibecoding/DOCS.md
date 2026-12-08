@@ -29,6 +29,9 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
   Copilot CLI): pinned stable versions, installed globally with npm. Claude Code
   and Codex back T3's `claudeAgent` and `codex` drivers; Copilot CLI is
   available in the integrated terminal.
+- `just` (the command runner, https://just.systems/): the Debian package, with
+  its man page and shell completions. Agents and the integrated terminal can
+  run the `justfile` recipes of the workspace.
 - System libraries and fonts for T3's headless preview browser
   (Chromium/Playwright)
 
