@@ -23,9 +23,9 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
   large scanned documents; Pillow saves the rendered images and ReportLab
   generates new PDFs. `qpdf`, Ghostscript and ImageMagick are intentionally not
   installed.
-- `@opencode/cli` 2.4.5 (OpenCode 2), `t3` 0.1.14,
+- `@opencode/cli` 2.5.1 (OpenCode 2), `t3` 0.1.15,
   `@anthropic-ai/claude-code` 2.1.337 (Claude Code CLI),
-  `@openai/codex` 0.174.0 (Codex CLI) and `@github/copilot` 1.0.122 (GitHub
+  `@openai/codex` 0.175.0 (Codex CLI) and `@github/copilot` 1.0.124 (GitHub
   Copilot CLI): pinned stable versions, installed globally with npm. Claude Code
   and Codex back T3's `claudeAgent` and `codex` drivers; Copilot CLI is
   available in the integrated terminal.
