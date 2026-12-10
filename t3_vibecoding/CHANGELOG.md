@@ -2,11 +2,27 @@
 
 ## Unreleased
 
+## 0.21.0
+
 ### Added
 
 - Bundle `just` (the command runner, https://just.systems/) from Debian, so
   agents and the integrated terminal can run a workspace's `justfile` recipes.
   It is not version-tracked: like `make` or `gcc`, it follows the base image.
+
+### Bundled components
+
+- Update `@opencode/cli` from 2.4.5 to **2.5.1** (the `OPENCODE_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@opencode/cli/v/2.5.1
+- Update `t3` from 0.1.14 to **0.1.15** (the `T3_VERSION` build arg default).
+  Release notes: https://www.npmjs.com/package/t3/v/0.1.15
+- Update `@openai/codex` from 0.174.0 to **0.175.0** (the `CODEX_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@openai/codex/v/0.175.0
+- Update `@github/copilot` from 1.0.122 to **1.0.124** (the `COPILOT_VERSION`
+  build arg default). Release notes:
+  https://www.npmjs.com/package/@github/copilot/v/1.0.124
 
 ## 0.20.0
 
