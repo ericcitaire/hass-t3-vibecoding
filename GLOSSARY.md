@@ -16,6 +16,11 @@ _Avoid_: Browser, Chrome, Playwright
 T3 setting that lets an agent session use the server browser's tools.
 _Avoid_: Browser mode, preview access
 
+**Network diagnostics toolbox**:
+The Debian network tools bundled for LAN inventory and troubleshooting from the
+integrated terminal; deliberately not an offensive distribution.
+_Avoid_: Hacking tools, pentest distro
+
 **Integrated terminal**:
 Terminal opened from the T3 Code UI and attached to a thread, running in the
 add-on container as `dev`.

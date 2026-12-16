@@ -9,7 +9,7 @@ T3_HOME="/data/t3code"
 T3_PORT=4096
 T3_HOST="0.0.0.0"
 VERSIONS_FILE="${VERSIONS_FILE:-/etc/t3-vibecoding/versions.json}"
-STARTUP_PATH="${STARTUP_PATH:-/usr/local/bin:/usr/bin:/bin:${HOME_DIR}/.opencode/bin}"
+STARTUP_PATH="${STARTUP_PATH:-/usr/local/bin:/usr/bin:/usr/sbin:/bin:${HOME_DIR}/.opencode/bin}"
 
 declare -A STARTUP_OPTIONS=()
 declare -a STARTUP_EXTRA_ENV=()
