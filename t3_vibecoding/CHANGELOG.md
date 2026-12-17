@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.22.0
+
 ### Added
 
 - Bundle a white-hat network toolbox so agents can inventory and diagnose the
@@ -12,6 +14,23 @@
   `/usr/sbin` is now on the agent's `PATH`, and the raw-socket tools get
   `cap_net_raw` so the non-root `dev` user can run them. No offensive framework
   is included.
+
+### Bundled components
+
+- Update `@opencode/cli` from 2.5.1 to **2.6.3** (the `OPENCODE_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@opencode/cli/v/2.6.3
+- Update `t3` from 0.1.15 to **0.1.16** (the `T3_VERSION` build arg default).
+  Release notes: https://www.npmjs.com/package/t3/v/0.1.16
+- Update `@anthropic-ai/claude-code` from 2.1.337 to **2.1.352** (the
+  `CLAUDE_CODE_VERSION` build arg default). Release notes:
+  https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.352
+- Update `@openai/codex` from 0.175.0 to **0.178.0** (the `CODEX_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@openai/codex/v/0.178.0
+- Update `@github/copilot` from 1.0.124 to **1.0.128** (the `COPILOT_VERSION`
+  build arg default). Release notes:
+  https://www.npmjs.com/package/@github/copilot/v/1.0.128
 
 ## 0.21.0
 
