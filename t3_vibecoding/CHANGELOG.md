@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Bundle a white-hat network toolbox so agents can inventory and diagnose the
+  LAN from the integrated terminal: `iproute2` (`ip`, `ss`), `iputils-ping`,
+  `bind9-dnsutils` (`dig`, `nslookup`, `host`), `nmap`, `netcat-openbsd`
+  (`nc`), `traceroute`, `tcpdump`, `whois`, `arp-scan`, `fping`, `sshpass`,
+  `net-tools` (`netstat`, `route`, `arp`), `socat` and `python3-paramiko`.
+  `/usr/sbin` is now on the agent's `PATH`, and the raw-socket tools get
+  `cap_net_raw` so the non-root `dev` user can run them. No offensive framework
+  is included.
+
 ## 0.21.0
 
 ### Added

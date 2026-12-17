@@ -4,10 +4,11 @@ set shell := ["bash", "-uc"]
 default:
     @just --list
 
-# Option and version metadata checks.
+# Option, version and bundled-tooling checks.
 verify:
     python3 scripts/verify-options.py
     python3 scripts/verify-versions.py
+    python3 scripts/verify-network-tools.py
 
 # Startup, credentials, and Python unit tests.
 test:

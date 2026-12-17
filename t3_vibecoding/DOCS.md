@@ -23,6 +23,16 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
   large scanned documents; Pillow saves the rendered images and ReportLab
   generates new PDFs. `qpdf`, Ghostscript and ImageMagick are intentionally not
   installed.
+- Network diagnostics toolbox for LAN inventory and troubleshooting from the
+  integrated terminal: `iproute2` (`ip`, `ss`), `iputils-ping`, `bind9-dnsutils`
+  (`dig`, `nslookup`, `host`), `nmap`, `netcat-openbsd` (`nc`), `traceroute`,
+  `tcpdump`, `whois`, `arp-scan`, `fping`, `sshpass`, `net-tools` (`netstat`,
+  `route`, `arp`), `socat` and `python3-paramiko`. `/usr/sbin` is on the agent's
+  `PATH`, and the raw-socket tools carry `cap_net_raw` so the non-root `dev`
+  user can run them. mDNS discovery is left to `nmap`'s NSE scripts; the Avahi
+  clients were left out because they need a running daemon. This is a white-hat
+  toolbox, not an offensive distribution: no Metasploit, sqlmap or payload
+  framework is installed.
 - `@opencode/cli` 2.5.1 (OpenCode 2), `t3` 0.1.15,
   `@anthropic-ai/claude-code` 2.1.337 (Claude Code CLI),
   `@openai/codex` 0.175.0 (Codex CLI) and `@github/copilot` 1.0.124 (GitHub

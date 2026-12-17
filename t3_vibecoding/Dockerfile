@@ -17,6 +17,12 @@ COPY browser-packages.txt /tmp/t3-browser-packages.txt
 # `python3-reportlab` generates new PDFs.
 # They are Debian packages because the image's Python is externally managed:
 # `pip install` fails without `--break-system-packages`.
+# Agents also inventory and diagnose the home LAN from the integrated terminal,
+# so the image ships the usual Debian network toolbox instead of forcing them
+# to rewrite TCP, DNS, mDNS and SSH probes in Python. This is a white-hat
+# diagnostics set, not an offensive distribution: no Metasploit, sqlmap or
+# payload framework. `bind9-dnsutils` is named explicitly because `dnsutils` is
+# only a virtual package in trixie; it provides `dig`, `nslookup` and `host`.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg git jq ripgrep fd-find less vim nano bash-completion \
@@ -25,9 +31,15 @@ RUN apt-get update \
       just \
       poppler-utils python3-pil python3-pymupdf python3-reportlab \
       procps openssh-client \
+      iproute2 iputils-ping bind9-dnsutils nmap netcat-openbsd \
+      traceroute tcpdump whois arp-scan fping sshpass \
+      net-tools socat python3-paramiko libcap2-bin \
       $(cat /tmp/t3-browser-packages.txt) \
       fontconfig fonts-liberation fonts-dejavu-core \
  && rm -f /tmp/t3-browser-packages.txt \
+ && setcap cap_net_raw+ep \
+      /usr/bin/ping /usr/bin/fping /usr/bin/tcpdump \
+      /usr/bin/traceroute.db /usr/sbin/arp-scan \
  && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
  && apt-get install -y --no-install-recommends nodejs \
  && mkdir -p -m 755 /etc/apt/keyrings \
