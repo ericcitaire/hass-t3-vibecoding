@@ -44,10 +44,6 @@ REQUIRED = {
     "whois": ("domain and address registration lookup", ("whois",)),
     "arp-scan": ("layer-2 neighbour inventory", ("arp-scan",)),
     "fping": ("fast ICMP sweeps", ("fping",)),
-    "avahi-utils": (
-        "avahi-browse and avahi-resolve for mDNS",
-        ("avahi-browse", "avahi-resolve"),
-    ),
     "sshpass": ("non-interactive SSH password automation", ("sshpass",)),
     "net-tools": (
         "netstat, route and arp for legacy diagnostics",

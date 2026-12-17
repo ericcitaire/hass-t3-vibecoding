@@ -7,8 +7,8 @@ Agents auditing the home LAN from the add-on's integrated terminal had only
 DNS/mDNS/RPC probes and an SSH askpass shim in Python to get by. The image now
 installs the standard Debian diagnostics and inventory packages at build time:
 `iproute2`, `iputils-ping`, `bind9-dnsutils`, `nmap`, `netcat-openbsd`,
-`traceroute`, `tcpdump`, `whois`, `arp-scan`, `fping`, `avahi-utils`,
-`sshpass`, `net-tools`, `socat` and `python3-paramiko`.
+`traceroute`, `tcpdump`, `whois`, `arp-scan`, `fping`, `sshpass`, `net-tools`,
+`socat` and `python3-paramiko`.
 
 What shapes the implementation:
 
@@ -23,8 +23,8 @@ What shapes the implementation:
   capture without it.
 - `/usr/sbin` is added to the agent's `PATH`, because Debian puts `arp-scan`,
   `route` and `arp` there.
-- `avahi-utils` provides the mDNS clients. The add-on does not run an Avahi
-  daemon, so browsing needs a daemon reachable from the container.
+- mDNS discovery is left to `nmap`'s NSE scripts. `avahi-utils` was rejected
+  because its clients only talk to a running Avahi daemon.
 
 ## Considered Options
 
@@ -34,11 +34,12 @@ What shapes the implementation:
 - Ship an offensive distribution (Kali, Metasploit, sqlmap): rejected because
   the goal is LAN diagnosis and inventory, and the extra attack surface and
   image size are not wanted.
-- Install only `nmap`: rejected because DNS, mDNS, packet capture, ARP
-  inventory and SSH automation each need their own client.
-- Run an Avahi daemon inside the add-on: rejected because the container's
-  network namespace and multicast routing are not guaranteed, and a second
-  mDNS responder on the host is a surprising side effect.
+- Install only `nmap`: rejected because DNS, packet capture, ARP inventory and
+  SSH automation each need their own client; `nmap` still covers mDNS through
+  its NSE scripts.
+- Install `avahi-utils` or run an Avahi daemon inside the add-on: rejected
+  because the clients are useless without a daemon, and a daemon needs D-Bus,
+  a working multicast path and a second mDNS responder on the host.
 
 ## Consequences
 

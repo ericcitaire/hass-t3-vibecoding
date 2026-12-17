@@ -48,8 +48,8 @@ class NetworkToolsTest(unittest.TestCase):
             "RUN apt-get install -y --no-install-recommends nmap\n"
             "RUN apt-get install -y --no-install-recommends \\\n"
             "      iproute2 iputils-ping bind9-dnsutils netcat-openbsd \\\n"
-            "      traceroute tcpdump whois arp-scan fping avahi-utils \\\n"
-            "      sshpass net-tools socat python3-paramiko libcap2-bin\n"
+            "      traceroute tcpdump whois arp-scan fping sshpass \\\n"
+            "      net-tools socat python3-paramiko libcap2-bin\n"
         )
         packages = tools.installed_packages(dockerfile)
         self.assertIn("nodejs", packages)
@@ -71,8 +71,6 @@ class NetworkToolsTest(unittest.TestCase):
             "whois",
             "arp-scan",
             "fping",
-            "avahi-browse",
-            "avahi-resolve",
             "sshpass",
         }
         declared = tools.required_binaries()

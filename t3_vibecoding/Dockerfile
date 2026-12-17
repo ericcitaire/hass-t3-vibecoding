@@ -32,7 +32,7 @@ RUN apt-get update \
       poppler-utils python3-pil python3-pymupdf python3-reportlab \
       procps openssh-client \
       iproute2 iputils-ping bind9-dnsutils nmap netcat-openbsd \
-      traceroute tcpdump whois arp-scan fping avahi-utils sshpass \
+      traceroute tcpdump whois arp-scan fping sshpass \
       net-tools socat python3-paramiko libcap2-bin \
       $(cat /tmp/t3-browser-packages.txt) \
       fontconfig fonts-liberation fonts-dejavu-core \
