@@ -50,6 +50,7 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
 | Option | Default | Description |
 |---|---|---|
 | `workspace` | `/share/vibecoding` | Default working/project directory. |
+| `lan_access` | `true` | Listen for T3 Code HTTP/WebSocket connections on the LAN (`0.0.0.0`). Set to `false` after setting up T3 Connect to bind T3 Code to loopback only. |
 | `git_name` | *(empty)* | Global git `user.name` for `dev`. |
 | `git_email` | *(empty)* | Global git `user.email` for `dev`. |
 | `github_token` | *(empty)* | GitHub token for `gh auth login` (+ exports `GH_TOKEN`). |
@@ -61,6 +62,31 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
 The **container port** is fixed: `4096` for T3 Code. To change the **host**
 port, use the add-on network settings in Home Assistant; `webui` and the
 watchdog follow that mapping. There is no port option to fill in.
+
+### LAN HTTP access and T3 Connect
+
+`lan_access` is enabled by default and keeps the historical behaviour: T3 Code
+binds to `0.0.0.0`, and its web interface and API are reachable in plain HTTP
+from the LAN at `http://<box-IP>:4096/` (T3 still requires a pairing token or
+session for the API).
+
+To remove that LAN surface after the initial setup:
+
+1. Keep `lan_access` enabled and start the add-on.
+2. Pair your client and turn on **T3 Connect** in T3 Code.
+3. Set `lan_access` to `false` and restart the add-on.
+
+With `lan_access: false`, T3 Code binds to `127.0.0.1` only. LAN clients can no
+longer reach T3 Code over HTTP or WebSocket, and the **Open Web UI** button no
+longer opens the interface (the startup pairing URL also points at
+`127.0.0.1`). Remote access keeps working through T3 Connect, whose local
+tunnel connects to the same loopback port, and no reinstall is needed: turn
+`lan_access` back on to restore LAN HTTP access.
+
+The Home Assistant watchdog still uses `tcp://[HOST]:[PORT:4096]`. While
+`lan_access` is disabled, the add-on keeps a TCP-only listener on the container
+IP and port `4096`: it accepts and immediately closes connections without
+speaking HTTP, which satisfies the watchdog probe without exposing T3 Code.
 
 ## Terminal and file editing
 
@@ -243,7 +269,8 @@ the device, so installation and updates only wait for the download.
    `http://<box-IP>:4096/` (or the configured host port) and pair. The printed
    `Pairing URL` points at the **container IP**, which is not reachable from
    other LAN devices: keep the token and open the URL through the box IP
-   instead.
+   instead. This step requires `lan_access` (the default); once T3 Connect is
+   configured you can disable LAN HTTP access as described above.
 5. Fine-tune in the T3 Code UI if needed (persisted in `/data`).
 
 ## Troubleshooting
@@ -255,7 +282,10 @@ the device, so installation and updates only wait for the download.
 - **JSON ignored**: an "invalid JSON" message appears in the log; fix the pasted
   content.
 - **Port unreachable**: check that the add-on network mapping exposes container
-  port `4096`. The Supervisor watchdog tests `tcp://host:4096`.
+  port `4096`. The Supervisor watchdog tests `tcp://host:4096`. With
+  `lan_access: false`, T3 Code only listens on loopback and port `4096` does
+  not serve HTTP on the LAN; use T3 Connect or set `lan_access: true` again to
+  reach the web interface from the LAN.
 - **Image pull fails (`manifest unknown`, `unauthorized`)**: the Supervisor pulls
   `ghcr.io/ericcitaire/hass-t3-vibecoding` with the tag matching the add-on
   `version`. Check the **Build add-on image** workflow published that version,
@@ -317,9 +347,11 @@ the device, so installation and updates only wait for the download.
   unaffected.
 - **Headless keyring**: `@napi-rs/keyring` may not find a Secret Service; check
   the file fallback in the logs.
-- **Network security**: port `4096` (bound to `0.0.0.0` in the container) is
-  exposed to the LAN; rely on T3 auth and avoid direct Internet exposure
-  (prefer Tailscale).
+- **Network security**: with the default `lan_access: true`, port `4096` is
+  bound to `0.0.0.0` in the container and the T3 Code web interface is exposed
+  to the LAN; rely on T3 auth and avoid direct Internet exposure (prefer
+  Tailscale or T3 Connect). Set `lan_access: false` after configuring T3
+  Connect to bind T3 Code to loopback only and close LAN HTTP access.
 
 ## Updates
 

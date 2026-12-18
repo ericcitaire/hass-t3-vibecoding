@@ -2,6 +2,9 @@ configuration:
   workspace:
     name: "Workspace"
     description: "Directory used as the default project / working directory."
+  lan_access:
+    name: "LAN HTTP access"
+    description: "Listen for T3 Code HTTP/WebSocket connections on the LAN (0.0.0.0). Disable it after setting up T3 Connect to keep T3 Code on loopback only."
   git_name:
     name: "Git user name"
     description: "Optional global git user.name configured for the dev user."

@@ -6,7 +6,9 @@ PDF tools (`pdftotext`, PyMuPDF, Pillow), build tools, `python3`), installs
 **OpenCode** and **T3 Code**, and starts the T3 Code server (`t3`, web mode)
 automatically as a **non-root** user (`dev`).
 
-- T3 Code web UI on `http://<host>:4096/` (pairing handled by T3).
+- T3 Code web UI on `http://<host>:4096/` (pairing handled by T3). The
+  `lan_access` option (on by default) can be turned off after configuring T3
+  Connect to bind T3 Code to loopback only and close LAN HTTP access.
 - Integrated terminal and file editor from the T3 Code UI: no separate web IDE,
   port or password.
 - Persistent state in `/data` (survives add-on updates).

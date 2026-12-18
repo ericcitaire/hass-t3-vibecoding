@@ -7,7 +7,8 @@ DEV_USER="dev"
 HOME_DIR="/data/home"
 T3_HOME="/data/t3code"
 T3_PORT=4096
-T3_HOST="0.0.0.0"
+T3_LAN_HOST="0.0.0.0"
+T3_LOOPBACK_HOST="127.0.0.1"
 VERSIONS_FILE="${VERSIONS_FILE:-/etc/t3-vibecoding/versions.json}"
 STARTUP_PATH="${STARTUP_PATH:-/usr/local/bin:/usr/bin:/usr/sbin:/bin:${HOME_DIR}/.opencode/bin}"
 
@@ -17,6 +18,7 @@ declare -a STARTUP_DEV_ENV=()
 
 startup_load_options() {
   STARTUP_OPTIONS[workspace]="$(bashio::config 'workspace')"
+  STARTUP_OPTIONS[lan_access]="$(bashio::config 'lan_access')"
   STARTUP_OPTIONS[git_name]="$(bashio::config 'git_name')"
   STARTUP_OPTIONS[git_email]="$(bashio::config 'git_email')"
   STARTUP_OPTIONS[github_token]="$(bashio::config 'github_token')"
@@ -88,17 +90,66 @@ startup_log_versions() {
   bashio::log.info "Bundled agents: claude ${claude_code_version}, codex ${codex_version}, copilot ${copilot_version}"
 }
 
+startup_lan_access_enabled() {
+  [ "${STARTUP_OPTIONS[lan_access]:-true}" != "false" ]
+}
+
+startup_t3_host() {
+  if startup_lan_access_enabled; then
+    printf '%s' "${T3_LAN_HOST}"
+  else
+    printf '%s' "${T3_LOOPBACK_HOST}"
+  fi
+}
+
+_startup_container_ipv4() {
+  ip -4 -o addr show scope global 2>/dev/null |
+    awk '{ split($4, parts, "/"); print parts[1]; exit }'
+}
+
+# With HTTP LAN access disabled, T3 Code only listens on loopback. The Home
+# Assistant watchdog probes tcp://[HOST]:[PORT:4096] against the container IP,
+# so keep a TCP-only listener on that address: it accepts and closes without
+# serving HTTP, which keeps the watchdog green without exposing T3 Code.
+startup_start_watchdog_probe() {
+  local host
+
+  if startup_lan_access_enabled; then
+    return 0
+  fi
+
+  host="$(_startup_container_ipv4)"
+  if [ -z "${host}" ]; then
+    bashio::log.warning "Could not determine the container IPv4 address; the Home Assistant watchdog will fail while lan_access is disabled"
+    return 0
+  fi
+
+  bashio::log.info "LAN HTTP access disabled: answering Home Assistant watchdog TCP probes on ${host}:${T3_PORT}"
+  startup_run_as_dev socat "TCP-LISTEN:${T3_PORT},bind=${host},reuseaddr,fork" "EXEC:/bin/true" &
+}
+
 startup_exec_t3() {
-  bashio::log.info "Starting T3 Code on ${T3_HOST}:${T3_PORT} (user ${DEV_USER}, workspace=${STARTUP_OPTIONS[workspace]})"
+  local host lan_state
+
+  host="$(startup_t3_host)"
+  if startup_lan_access_enabled; then
+    lan_state="LAN HTTP access enabled"
+  else
+    lan_state="LAN HTTP access disabled"
+  fi
+
+  bashio::log.info "Starting T3 Code on ${host}:${T3_PORT} (user ${DEV_USER}, workspace=${STARTUP_OPTIONS[workspace]}, ${lan_state})"
 
   # `t3` is the default server command. `t3 serve` does not accept
   # `--auto-bootstrap-project-from-cwd` since t3 0.1.11 (it disables project
   # bootstrap on purpose), so start through the default command and keep the
-  # browser closed explicitly.
+  # browser closed explicitly. `--host` takes precedence over T3's `--lan`
+  # default, so it alone decides whether the HTTP/WebSocket server is bound to
+  # all interfaces or to loopback.
   startup_exec_as_dev \
     t3 \
       --mode web \
-      --host "${T3_HOST}" \
+      --host "${host}" \
       --port "${T3_PORT}" \
       --base-dir "${T3_HOME}" \
       --no-browser \

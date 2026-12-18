@@ -119,9 +119,22 @@ def main() -> int:
     )
     for name, value in sorted(constants.items()):
         check(f"{value}/TCP" in ports, f"run.sh {name}={value} is not declared in config.yaml ports")
+
+    host_constants = dict(
+        re.findall(r'^(T3_LAN_HOST|T3_LOOPBACK_HOST)="([^"]+)"\s*$', run, re.MULTILINE)
+    )
     check(
-        re.search(r'^T3_HOST="0\.0\.0\.0"\s*$', run, re.MULTILINE) is not None,
-        'run.sh must bind T3 to 0.0.0.0 with T3_HOST="0.0.0.0"',
+        host_constants
+        == {"T3_LAN_HOST": "0.0.0.0", "T3_LOOPBACK_HOST": "127.0.0.1"},
+        "run.sh must define T3_LAN_HOST=\"0.0.0.0\" and T3_LOOPBACK_HOST=\"127.0.0.1\"",
+    )
+    check(
+        options.get("lan_access") is True,
+        "config.yaml must default lan_access to true so LAN HTTP access stays opt-out",
+    )
+    check(
+        str(schema.get("lan_access", "")).rstrip("?") == "bool",
+        "config.yaml schema must declare lan_access as bool",
     )
 
     check(

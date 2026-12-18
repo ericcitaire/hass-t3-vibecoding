@@ -38,6 +38,16 @@ printf 't3 %s\n' "\$*" >> "${TEST_TMP}/t3.log"
 if [ "\${1:-}" = "--version" ]; then printf '0.1.0\n'; fi
 EOF
 
+cat > "${STUB_DIR}/ip" <<'EOF'
+#!/usr/bin/env bash
+printf '2: eth0    inet 172.30.33.3/23 brd 172.30.33.255 scope global eth0\n'
+EOF
+
+cat > "${STUB_DIR}/socat" <<EOF
+#!/usr/bin/env bash
+printf 'socat %s\n' "\$*" >> "${TEST_TMP}/socat.log"
+EOF
+
 chmod +x "${STUB_DIR}"/*
 
 declare -A CONFIG_VALUES=()

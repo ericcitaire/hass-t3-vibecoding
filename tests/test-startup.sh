@@ -10,6 +10,7 @@ reset_test_paths
 
 test_load_options() {
   CONFIG_VALUES[workspace]="/share/project"
+  CONFIG_VALUES[lan_access]="false"
   CONFIG_VALUES[git_name]="Dev"
   CONFIG_VALUES[git_email]="dev@example.com"
   CONFIG_VALUES[github_token]="token"
@@ -20,6 +21,7 @@ test_load_options() {
   startup_load_options
 
   assert_eq "${STARTUP_OPTIONS[workspace]}" "/share/project"
+  assert_eq "${STARTUP_OPTIONS[lan_access]}" "false"
   assert_eq "${STARTUP_OPTIONS[git_name]}" "Dev"
   assert_eq "${STARTUP_OPTIONS[git_email]}" "dev@example.com"
   assert_eq "${STARTUP_OPTIONS[github_token]}" "token"
@@ -72,8 +74,23 @@ test_log_versions_from_build_stamp() {
   assert_contains "${log}" "copilot 6.7.8"
 }
 
+test_t3_host_follows_lan_access() {
+  CONFIG_VALUES[lan_access]="true"
+  startup_load_options
+  assert_eq "$(startup_t3_host)" "0.0.0.0"
+
+  CONFIG_VALUES[lan_access]="false"
+  startup_load_options
+  assert_eq "$(startup_t3_host)" "127.0.0.1"
+
+  unset 'CONFIG_VALUES[lan_access]'
+  startup_load_options
+  assert_eq "$(startup_t3_host)" "0.0.0.0"
+}
+
 test_t3_launch_invocation() {
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
   rm -f "${TEST_TMP}/t3.log"
   startup_load_options
 
@@ -82,7 +99,7 @@ test_t3_launch_invocation() {
   local invocation
   invocation="$(cat "${TEST_TMP}/t3.log")"
   assert_contains "${invocation}" "t3 --mode web"
-  assert_contains "${invocation}" "--host ${T3_HOST}"
+  assert_contains "${invocation}" "--host 0.0.0.0"
   assert_contains "${invocation}" "--port ${T3_PORT}"
   assert_contains "${invocation}" "--base-dir ${T3_HOME}"
   assert_contains "${invocation}" "--no-browser"
@@ -95,10 +112,50 @@ test_t3_launch_invocation() {
   esac
 }
 
+test_t3_launch_loopback_when_lan_disabled() {
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="false"
+  rm -f "${TEST_TMP}/t3.log"
+  startup_load_options
+
+  ( startup_exec_t3 ) >/dev/null 2>&1
+
+  local invocation
+  invocation="$(cat "${TEST_TMP}/t3.log")"
+  assert_contains "${invocation}" "--host 127.0.0.1"
+  case "${invocation}" in
+    *"--host 0.0.0.0"*) fail "LAN-disabled server still binds 0.0.0.0" ;;
+  esac
+}
+
+test_watchdog_probe_runs_only_when_lan_disabled() {
+  rm -f "${TEST_TMP}/socat.log"
+
+  CONFIG_VALUES[lan_access]="true"
+  startup_load_options
+  startup_start_watchdog_probe
+  wait
+  assert_no_file "${TEST_TMP}/socat.log"
+
+  CONFIG_VALUES[lan_access]="false"
+  startup_load_options
+  startup_start_watchdog_probe
+  wait
+  assert_file "${TEST_TMP}/socat.log"
+
+  local invocation
+  invocation="$(cat "${TEST_TMP}/socat.log")"
+  assert_contains "${invocation}" "TCP-LISTEN:${T3_PORT},bind=172.30.33.3,reuseaddr,fork"
+  assert_contains "${invocation}" "EXEC:/bin/true"
+}
+
 run_test test_load_options
 run_test test_prepare_home
 run_test test_run_as_dev
 run_test test_log_versions_from_build_stamp
+run_test test_t3_host_follows_lan_access
 run_test test_t3_launch_invocation
+run_test test_t3_launch_loopback_when_lan_disabled
+run_test test_watchdog_probe_runs_only_when_lan_disabled
 
 finish_tests
