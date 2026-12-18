@@ -84,9 +84,19 @@ tunnel connects to the same loopback port, and no reinstall is needed: turn
 `lan_access` back on to restore LAN HTTP access.
 
 The Home Assistant watchdog still uses `tcp://[HOST]:[PORT:4096]`. While
-`lan_access` is disabled, the add-on keeps a TCP-only listener on the container
-IP and port `4096`: it accepts and immediately closes connections without
-speaking HTTP, which satisfies the watchdog probe without exposing T3 Code.
+`lan_access` is disabled, the add-on waits until T3 Code accepts connections on
+`127.0.0.1:4096`, then runs a TCP-only listener on port `4096` on **each global
+IPv4 address** of the container so it matches whichever address the Supervisor
+probes. The listener accepts and immediately closes connections without
+speaking HTTP, which satisfies the watchdog probe without exposing T3 Code. If
+`ip` finds no global IPv4 address, or if the listener cannot bind or exits
+early, the add-on logs a warning and the watchdog reports the add-on unhealthy.
+
+Because the Supervisor's `tcp://` watchdog only verifies that a TCP connection
+succeeds, this probe is **not a full T3 Code health check**. Once T3 Code is
+listening, a T3 process that hangs while its loopback socket remains open can
+leave the watchdog green; if T3 exits, the container exits and the Supervisor
+restarts it. With `lan_access: true`, the watchdog probes T3 Code directly.
 
 ## Terminal and file editing
 
@@ -351,7 +361,8 @@ the device, so installation and updates only wait for the download.
   bound to `0.0.0.0` in the container and the T3 Code web interface is exposed
   to the LAN; rely on T3 auth and avoid direct Internet exposure (prefer
   Tailscale or T3 Connect). Set `lan_access: false` after configuring T3
-  Connect to bind T3 Code to loopback only and close LAN HTTP access.
+  Connect to bind T3 Code to loopback only and close LAN HTTP access. Malformed
+  `lan_access` values fail closed (LAN HTTP disabled with a warning).
 
 ## Updates
 

@@ -41,11 +41,18 @@ EOF
 cat > "${STUB_DIR}/ip" <<'EOF'
 #!/usr/bin/env bash
 printf '2: eth0    inet 172.30.33.3/23 brd 172.30.33.255 scope global eth0\n'
+printf '3: eth1    inet 10.1.0.192/24 brd 10.1.0.255 scope global eth1\n'
+EOF
+
+cat > "${STUB_DIR}/nc" <<'EOF'
+#!/usr/bin/env bash
+exit "${STUB_NC_EXIT:-0}"
 EOF
 
 cat > "${STUB_DIR}/socat" <<EOF
 #!/usr/bin/env bash
 printf 'socat %s\n' "\$*" >> "${TEST_TMP}/socat.log"
+exit "\${STUB_SOCAT_EXIT:-0}"
 EOF
 
 chmod +x "${STUB_DIR}"/*

@@ -86,6 +86,14 @@ test_t3_host_follows_lan_access() {
   unset 'CONFIG_VALUES[lan_access]'
   startup_load_options
   assert_eq "$(startup_t3_host)" "0.0.0.0"
+
+  CONFIG_VALUES[lan_access]="null"
+  startup_load_options
+  assert_eq "$(startup_t3_host)" "0.0.0.0"
+
+  CONFIG_VALUES[lan_access]="unexpected"
+  startup_load_options
+  assert_eq "$(startup_t3_host)" "127.0.0.1"
 }
 
 test_t3_launch_invocation() {
@@ -146,7 +154,20 @@ test_watchdog_probe_runs_only_when_lan_disabled() {
   local invocation
   invocation="$(cat "${TEST_TMP}/socat.log")"
   assert_contains "${invocation}" "TCP-LISTEN:${T3_PORT},bind=172.30.33.3,reuseaddr,fork"
+  assert_contains "${invocation}" "TCP-LISTEN:${T3_PORT},bind=10.1.0.192,reuseaddr,fork"
   assert_contains "${invocation}" "EXEC:/bin/true"
+}
+
+test_watchdog_probe_logs_when_socat_exits() {
+  CONFIG_VALUES[lan_access]="false"
+  startup_load_options
+
+  local output
+  export STUB_SOCAT_EXIT=1
+  output="$(startup_watchdog_probe_listener 172.30.33.3 2>&1)"
+  unset STUB_SOCAT_EXIT
+
+  assert_contains "${output}" "Watchdog TCP probe on 172.30.33.3:${T3_PORT} stopped unexpectedly"
 }
 
 run_test test_load_options
@@ -157,5 +178,6 @@ run_test test_t3_host_follows_lan_access
 run_test test_t3_launch_invocation
 run_test test_t3_launch_loopback_when_lan_disabled
 run_test test_watchdog_probe_runs_only_when_lan_disabled
+run_test test_watchdog_probe_logs_when_socat_exits
 
 finish_tests
