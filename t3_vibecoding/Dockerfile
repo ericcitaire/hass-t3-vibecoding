@@ -57,13 +57,13 @@ RUN apt-get update \
  && ln -sf "$(command -v fdfind)" /usr/local/bin/fd \
  && rm -rf /var/lib/apt/lists/*
 
-ARG OPENCODE_VERSION=2.6.3
+ARG OPENCODE_VERSION=2.6.4
 ARG T3_VERSION=0.1.16
 # Claude Code and Codex are the CLIs behind T3's `claudeAgent` and `codex`
 # drivers; the GitHub Copilot CLI is for use from the integrated terminal.
 ARG CLAUDE_CODE_VERSION=2.1.352
-ARG CODEX_VERSION=0.178.0
-ARG COPILOT_VERSION=1.0.128
+ARG CODEX_VERSION=0.179.0
+ARG COPILOT_VERSION=1.0.129
 ARG BUILD_VERSION
 
 RUN npm install -g --omit=dev --no-audit --no-fund \
