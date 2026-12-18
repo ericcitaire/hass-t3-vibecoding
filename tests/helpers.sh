@@ -38,6 +38,23 @@ printf 't3 %s\n' "\$*" >> "${TEST_TMP}/t3.log"
 if [ "\${1:-}" = "--version" ]; then printf '0.1.0\n'; fi
 EOF
 
+cat > "${STUB_DIR}/ip" <<'EOF'
+#!/usr/bin/env bash
+printf '2: eth0    inet 172.30.33.3/23 brd 172.30.33.255 scope global eth0\n'
+printf '3: eth1    inet 10.1.0.192/24 brd 10.1.0.255 scope global eth1\n'
+EOF
+
+cat > "${STUB_DIR}/nc" <<'EOF'
+#!/usr/bin/env bash
+exit "${STUB_NC_EXIT:-0}"
+EOF
+
+cat > "${STUB_DIR}/socat" <<EOF
+#!/usr/bin/env bash
+printf 'socat %s\n' "\$*" >> "${TEST_TMP}/socat.log"
+exit "\${STUB_SOCAT_EXIT:-0}"
+EOF
+
 chmod +x "${STUB_DIR}"/*
 
 declare -A CONFIG_VALUES=()
@@ -65,6 +82,7 @@ bashio::log.warning() {
 chown() { :; }
 
 reset_test_paths() {
+  export PATH="${STUB_DIR}:${PATH}"
   HOME_DIR="${TEST_TMP}/home"
   T3_HOME="${TEST_TMP}/t3code"
   VERSIONS_FILE="${TEST_TMP}/versions.json"

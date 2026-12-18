@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- Add a `lan_access` option, enabled by default, to turn off T3 Code's HTTP
+  listener on the LAN. Disable it after setting up T3 Connect: T3 Code then
+  binds to `127.0.0.1` only, remote access keeps working through T3 Connect,
+  and the Home Assistant watchdog is answered by a TCP-only probe on every
+  global IPv4 address once T3 listens on loopback. Malformed values fail
+  closed, probe failures are logged, and the documentation states that this
+  probe does not report full T3 health.
+
 ### Fixed
 
 - Fix the add-on image build: apply `cap_net_raw` to each raw-socket network

@@ -21,6 +21,7 @@ webui: "http://[HOST]:[PORT:4096]/"
 watchdog: "tcp://[HOST]:[PORT:4096]"
 options:
   workspace: "/share/vibecoding"
+  lan_access: true
   git_name: ""
   git_email: ""
   github_token: ""
@@ -30,6 +31,7 @@ options:
   t3_settings_json: ""
 schema:
   workspace: str
+  lan_access: bool
   git_name: "str?"
   git_email: "str?"
   github_token: "password?"

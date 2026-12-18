@@ -2,6 +2,9 @@ configuration:
   workspace:
     name: "Espace de travail"
     description: "Répertoire utilisé comme projet / dossier de travail par défaut."
+  lan_access:
+    name: "Accès HTTP sur le LAN"
+    description: "Écoute les connexions HTTP/WebSocket de T3 Code sur le LAN (0.0.0.0). Désactivez-le après avoir configuré T3 Connect pour que T3 Code n'écoute que sur la boucle locale."
   git_name:
     name: "Nom git"
     description: "user.name global git optionnel configuré pour l'utilisateur dev."
