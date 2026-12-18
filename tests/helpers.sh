@@ -75,6 +75,7 @@ bashio::log.warning() {
 chown() { :; }
 
 reset_test_paths() {
+  export PATH="${STUB_DIR}:${PATH}"
   HOME_DIR="${TEST_TMP}/home"
   T3_HOME="${TEST_TMP}/t3code"
   VERSIONS_FILE="${TEST_TMP}/versions.json"
