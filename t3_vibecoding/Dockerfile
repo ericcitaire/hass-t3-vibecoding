@@ -23,6 +23,8 @@ COPY browser-packages.txt /tmp/t3-browser-packages.txt
 # diagnostics set, not an offensive distribution: no Metasploit, sqlmap or
 # payload framework. `bind9-dnsutils` is named explicitly because `dnsutils` is
 # only a virtual package in trixie; it provides `dig`, `nslookup` and `host`.
+# Debian trixie's setcap expects a capability before every filename, so each
+# raw-socket tool gets its own setcap invocation.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg git jq ripgrep fd-find less vim nano bash-completion \
@@ -37,9 +39,11 @@ RUN apt-get update \
       $(cat /tmp/t3-browser-packages.txt) \
       fontconfig fonts-liberation fonts-dejavu-core \
  && rm -f /tmp/t3-browser-packages.txt \
- && setcap cap_net_raw+ep \
-      /usr/bin/ping /usr/bin/fping /usr/bin/tcpdump \
-      /usr/bin/traceroute.db /usr/sbin/arp-scan \
+ && setcap cap_net_raw+ep /usr/bin/ping \
+ && setcap cap_net_raw+ep /usr/bin/fping \
+ && setcap cap_net_raw+ep /usr/bin/tcpdump \
+ && setcap cap_net_raw+ep /usr/bin/traceroute.db \
+ && setcap cap_net_raw+ep /usr/sbin/arp-scan \
  && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
  && apt-get install -y --no-install-recommends nodejs \
  && mkdir -p -m 755 /etc/apt/keyrings \

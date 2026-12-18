@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Fix the add-on image build: apply `cap_net_raw` to each raw-socket network
+  tool with its own `setcap` call, since Debian trixie's `setcap` requires the
+  capability before every filename.
+
 ## 0.22.0
 
 ### Added
