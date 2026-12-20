@@ -32,5 +32,8 @@ configuration:
   tailscale_hostname:
     name: "Nom d'hôte Tailscale"
     description: "Nom d'hôte optionnel du nœud Tailscale ; vaut t3-vibecoding par défaut s'il est vide."
+  tailscale_force_reauth:
+    name: "Ré-authentification forcée Tailscale"
+    description: "Interrupteur de dépannage temporaire : ré-authentifie le nœud Tailscale avec la clé d'authentification configurée au prochain démarrage, même si un état persistant existe. Désactivez-le une fois le nœud connecté."
 network:
   "4096/TCP": "Interface web T3 Code"

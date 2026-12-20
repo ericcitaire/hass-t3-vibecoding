@@ -27,6 +27,7 @@ startup_load_options() {
   STARTUP_OPTIONS[t3_settings_json]="$(bashio::config 't3_settings_json')"
   STARTUP_OPTIONS[tailscale_auth_key]="$(bashio::config 'tailscale_auth_key')"
   STARTUP_OPTIONS[tailscale_hostname]="$(bashio::config 'tailscale_hostname')"
+  STARTUP_OPTIONS[tailscale_force_reauth]="$(bashio::config 'tailscale_force_reauth')"
 
   # `lan_access` defaults to true (including legacy configs where the option is
   # missing/null). Any malformed value fails closed so a bad option can never
@@ -40,6 +41,21 @@ startup_load_options() {
     *)
       bashio::log.warning "Invalid lan_access value '${STARTUP_OPTIONS[lan_access]}': disabling LAN HTTP access"
       STARTUP_OPTIONS[lan_access]="false"
+      ;;
+  esac
+
+  # `tailscale_force_reauth` is a temporary recovery switch. Absent/null means
+  # off, and a malformed value fails safe to off so a bad option never
+  # re-authenticates the node on every start.
+  case "${STARTUP_OPTIONS[tailscale_force_reauth]}" in
+    "true")
+      ;;
+    "" | "null" | "false")
+      STARTUP_OPTIONS[tailscale_force_reauth]="false"
+      ;;
+    *)
+      bashio::log.warning "Invalid tailscale_force_reauth value '${STARTUP_OPTIONS[tailscale_force_reauth]}': disabling Tailscale re-authentication"
+      STARTUP_OPTIONS[tailscale_force_reauth]="false"
       ;;
   esac
 }
@@ -109,6 +125,10 @@ startup_log_versions() {
 
 startup_lan_access_enabled() {
   [ "${STARTUP_OPTIONS[lan_access]:-true}" = "true" ]
+}
+
+startup_tailscale_force_reauth_enabled() {
+  [ "${STARTUP_OPTIONS[tailscale_force_reauth]:-false}" = "true" ]
 }
 
 startup_t3_host() {

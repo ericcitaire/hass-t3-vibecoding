@@ -31,6 +31,7 @@ options:
   t3_settings_json: ""
   tailscale_auth_key: ""
   tailscale_hostname: ""
+  tailscale_force_reauth: false
 schema:
   workspace: str
   lan_access: bool
@@ -45,3 +46,4 @@ schema:
   t3_settings_json: "str?"
   tailscale_auth_key: "password?"
   tailscale_hostname: "str?"
+  tailscale_force_reauth: bool
