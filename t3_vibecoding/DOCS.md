@@ -109,10 +109,15 @@ restarts it. With `lan_access: true`, the watchdog probes T3 Code directly.
 
 T3 Code's **Open in VS Code** action can open the current project in a local
 VS Code window through VS Code Remote-SSH over Tailscale. It is opt-in and adds
-no SSH daemon or published LAN port:
+no SSH daemon or published LAN port. The endpoint is Tailscale SSH inside the
+add-on container: authentication comes from tailnet identity and access is
+governed by Tailscale ACLs, not by SSH keys distributed inside the add-on.
+
+#### Setup
 
 1. In the Tailscale admin console, generate an **auth key** (prefer a one-off
-   key) and paste it into `tailscale_auth_key` (masked in the UI).
+   key) and paste it into `tailscale_auth_key` (masked in the UI). A key tagged
+   `tag:...` needs an explicit SSH ACL rule, as described below.
 2. Optionally set `tailscale_hostname`; when empty the node uses
    `t3-vibecoding`.
 3. Start the add-on. With an auth key configured, the add-on starts
@@ -121,17 +126,97 @@ no SSH daemon or published LAN port:
    `0600` auth key file live under `/data/tailscale`. Once the node is
    registered, later restarts reuse the persisted state without resending the
    consumed one-off key.
-4. Install and connect the Tailscale client on the machine running VS Code to
-   the same tailnet.
+4. Install Tailscale on the machine running VS Code (the client machine) and
+   connect it to the same tailnet. The add-on is reached by its Tailscale
+   MagicDNS name; a `~/.ssh/config` alias is not needed for the deep link to
+   work. The client machine must be connected to Tailscale whenever it opens
+   the project.
 5. Use **Open in VS Code** in T3 Code. The target is the add-on's Tailscale
    MagicDNS name and the `dev` user, and VS Code opens the project path inside
    the add-on container.
 
-This node is separate from the official Home Assistant Tailscale add-on node:
-expect two devices in the tailnet, because the add-on needs the tailnet inside
-its own container and filesystem. No SSH server is installed and port 22 is not
-published. Leave `tailscale_auth_key` empty to keep Tailscale stopped and T3
-Code launched exactly as before.
+The add-on's Tailscale node is **separate** from the official Home Assistant
+Tailscale add-on node. Expect two devices in the tailnet: the Home Assistant
+add-on runs its own daemon in its own container and filesystem and does not
+make this add-on's project paths reachable, so this add-on runs its own
+`tailscaled` inside its own container. No SSH server is installed and port 22
+is not published on the LAN. Leave `tailscale_auth_key` empty to keep Tailscale
+stopped and T3 Code launched exactly as before.
+
+#### Tailscale SSH ACLs, check mode and tagged keys
+
+Tailscale SSH authorization is defined in the tailnet policy file:
+
+- **Default policy and check mode**: out of the box, a user's own devices
+  (`autogroup:self`) use SSH `action: check`. Tailscale then asks the user to
+  re-authenticate in the browser periodically when a connection is checked.
+  VS Code Remote-SSH may report a failed connection or prompt for
+  re-authentication when that check is due, because the browser flow is
+  handled by the Tailscale client rather than by Remote-SSH. Complete the check
+  in the Tailscale client (or browser), or — if you accept the trade-off for
+  your own devices — change the SSH rule for your personal devices to
+  `action: accept`. Keep `accept` scoped to `autogroup:self` or specific
+  users/tags: an `accept` rule open to `*` removes the re-authentication check
+  for every device the rule matches. Check mode is the safer default; `accept`
+  is a convenience choice for a trusted personal tailnet.
+- **Tagged auth keys (`tag:...`)**: a node enrolled with a tagged key is owned
+  by the tag, not by a user, so the default own-device (`autogroup:self`) rule
+  does not match it. Unless the policy file contains an explicit Tailscale SSH
+  rule that includes that tag (for example a `ssh` rule with the tag in the
+  `src` or `dst` selector and the desired user and `accept`/`check` action),
+  Tailscale refuses SSH to the node and T3 Code may not offer it as an SSH
+  target. Prefer an untagged, user-owned one-off key, or add the explicit SSH
+  ACL rule for the tag before troubleshooting anything else.
+
+#### Failures, logs and startup behavior
+
+Tailscale never blocks T3 Code startup. The add-on starts `tailscaled` before
+T3 Code is exec'd, then waits only briefly (5 seconds) for the daemon socket;
+`tailscale up` runs in a background worker bounded by a 30-second timeout. A
+slow, unavailable or hanging daemon, an invalid or expired auth key, or a failed
+`tailscale up` therefore only produces a warning in the add-on log:
+
+- `Tailscale disabled: no auth key configured` — `tailscale_auth_key` is empty.
+- `Tailscale enabled (hostname …)` and `Starting Tailscale daemon …` —
+  bring-up started.
+- `Tailscale up: hostname …` — the node came up with Tailscale SSH enabled.
+- `Tailscale daemon exited before opening …` or `Tailscale daemon did not open
+  … within Ns` — the daemon failed or was too slow to open its socket; T3 Code
+  starts anyway.
+- `Tailscale up failed (exit N)` or `Tailscale up timed out after Ns` — the
+  node is offline; T3 Code starts anyway.
+- `Tailscale daemon exited; Tailscale is offline until the add-on restarts` —
+  the daemon died after startup (or after a successful `tailscale up`). The
+  add-on does not restart Tailscale automatically; restart the add-on to
+  restart the daemon. Local T3 Code and T3 Connect keep working meanwhile.
+
+The auth key is never printed or put in process arguments: it is stored in a
+`0600` file owned by `dev` and passed to `tailscale` as
+`--auth-key=file:/data/tailscale/auth-key`.
+
+#### Troubleshooting: "Open in VS Code" reports no target
+
+- **Check the add-on log first.** Bring-up runs in the background, so its
+  messages appear shortly after startup. Look for `Tailscale disabled`,
+  `Tailscale setup failed`, `did not open`, `Tailscale up failed`,
+  `Tailscale up timed out` or `Tailscale daemon exited`. Warnings there do not
+  stop T3 Code; they explain why the node or target is missing.
+- **Client side**: make sure Tailscale is installed, running and connected to
+  the same tailnet on the machine running VS Code, and that MagicDNS is enabled
+  so the node's MagicDNS name resolves. The node must be online in the admin
+  console.
+- **ACLs, check mode and tags**: confirm the tailnet policy allows SSH to this
+  node (see *Tailscale SSH ACLs, check mode and tagged keys* above). A tagged
+  key without an explicit SSH rule, a failed check-mode re-authentication, or a
+  policy that does not include the client user/devices all prevent a connection.
+- **Stale target cache**: T3 Code discovers remote-open targets through a
+  periodically refreshed cache (stale-while-revalidate). After enabling
+  Tailscale or bringing the node up, wait briefly, then reconnect or reload the
+  T3 Code client so it refreshes the target list; a freshly started node may
+  not appear immediately.
+- **Expired or lost node**: if the node shows as expired or offline in the
+  admin console, follow *Recovering an expired or lost Tailscale node* below
+  to re-authenticate with a new auth key and `tailscale_force_reauth`.
 
 #### Recovering an expired or lost Tailscale node
 
@@ -385,20 +470,24 @@ the device, so installation and updates only wait for the download.
   creates a fresh link with the standard scopes. Update a T3 desktop client to
   the same 0.1.x release as the server before re-pairing.
 - **"Open in VS Code" offers no Tailscale target, or the node shows as expired
-  or offline in the admin console**: the node's key expired or its auth state
-  was lost. Follow *Recovering an expired or lost Tailscale node* above: create
-  a new one-off auth key, paste it into `tailscale_auth_key`, enable
-  `tailscale_force_reauth` for one start, then turn it back off. Check the log
-  for `Tailscale enabled`, `Tailscale up` and `Tailscale up failed`. A tagged
-  key also needs an explicit SSH ACL rule before the node is offered as a
-  target.
+  or offline in the admin console**: follow *Troubleshooting: "Open in VS Code"
+  reports no target* above, starting with the add-on log (`Tailscale disabled`,
+  `did not open`, `Tailscale up failed`, `Tailscale up timed out`, `Tailscale
+  daemon exited`). If the node's key expired or its auth state was lost, follow
+  *Recovering an expired or lost Tailscale node* above: create a new one-off
+  auth key, paste it into `tailscale_auth_key`, enable `tailscale_force_reauth`
+  for one start, then turn it back off. A tagged key also needs an explicit SSH
+  ACL rule before the node is offered as a target; a freshly started node may
+  need a short wait or reconnect for T3 Code's target cache to refresh.
 - **Tailscale re-authentication fails**: read the add-on log. `Tailscale force
   re-authentication requested` confirms `--force-reauth` was passed, then
   `Tailscale up failed (exit N)` or `Tailscale up timed out after 30s` gives the
-  outcome. The usual causes are a one-off key that was already used, an expired
-  or revoked key, or a key generated in a different tailnet. Generate a fresh
-  key and start again. T3 Code still starts when this fails, so the log is the
-  only place the error appears; the key is never printed.
+  outcome. A `Tailscale daemon exited` warning means the daemon died after
+  starting; restart the add-on to restart it. The usual causes of an up failure
+  are a one-off key that was already used, an expired or revoked key, or a key
+  generated in a different tailnet. Generate a fresh key and start again. T3
+  Code still starts when Tailscale fails and bring-up runs in the background, so
+  the log is the only place the outcome appears; the key is never printed.
 - **Old code-server data**: 0.9.0 removed code-server. Settings and extensions
   left behind are inert; reclaim the space with
   `rm -rf /data/home/.config/code-server /data/home/.local/share/code-server`.
