@@ -28,8 +28,9 @@ and runs them entirely without privileges when `tailscale_auth_key` is set:
   passes `--force-reauth` with the configured key once to recover an expired or
   revoked node without deleting state.
 - Bring-up is failure-safe and non-blocking. The daemon starts before T3 Code is
-  exec'd, the socket is awaited only briefly, and `tailscale up` runs in a
-  background worker with a bounded timeout. A failed or hanging daemon or
+  exec'd, the socket is awaited only briefly before T3 Code starts, and a slow
+  daemon is awaited in a background worker that runs `tailscale up` with a
+  bounded timeout once the socket appears. A failed or hanging daemon or
   `tailscale up` is logged as a warning and never delays or blocks T3 Code
   startup. A daemon that exits later is logged; restarting the add-on restarts
   it.

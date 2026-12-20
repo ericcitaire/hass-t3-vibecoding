@@ -81,6 +81,50 @@ class SurfacesTest(unittest.TestCase):
         errors = versions.check_files(stale)
         self.assertTrue(any("T3 Code quotes" in error for error in errors))
 
+    def test_docs_must_quote_the_tailscale_pin(self):
+        pinned = versions.read_args(self.files[versions.DOCKERFILE])[
+            versions.TAILSCALE_ARG
+        ]
+        stale = dict(self.files)
+        stale[versions.DOCS] = self.files[versions.DOCS].replace(
+            f"`tailscale` {pinned}", "`tailscale` 0.0.9", 1
+        )
+        self.assertNotEqual(stale[versions.DOCS], self.files[versions.DOCS])
+        errors = versions.check_files(stale)
+        self.assertTrue(any("Tailscale quotes" in error for error in errors))
+
+    def test_missing_tailscale_docs_quote_is_an_error(self):
+        pinned = versions.read_args(self.files[versions.DOCKERFILE])[
+            versions.TAILSCALE_ARG
+        ]
+        stale = dict(self.files)
+        stale[versions.DOCS] = self.files[versions.DOCS].replace(
+            f"`tailscale` {pinned}", "`tailscale`", 1
+        )
+        self.assertNotEqual(stale[versions.DOCS], self.files[versions.DOCS])
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("no version quoted for Tailscale" in error for error in errors)
+        )
+
+    def test_missing_tailscale_build_arg_is_an_error(self):
+        line = next(
+            line
+            for line in self.files[versions.DOCKERFILE].splitlines(keepends=True)
+            if line.startswith(f"ARG {versions.TAILSCALE_ARG}=")
+        )
+        stale = dict(self.files)
+        stale[versions.DOCKERFILE] = self.files[versions.DOCKERFILE].replace(
+            line, "", 1
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(
+                f"ARG {versions.TAILSCALE_ARG} is missing" in error
+                for error in errors
+            )
+        )
+
     def test_placeholders_block_a_release(self):
         dirty = dict(self.files)
         top = versions.changelog_versions(self.files[versions.CHANGELOG])[0]

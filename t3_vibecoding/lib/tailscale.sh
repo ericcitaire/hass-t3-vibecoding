@@ -3,10 +3,11 @@
 #
 # Bring-up is failure-safe and non-blocking for T3 Code: the daemon is launched
 # before run.sh execs T3, the socket is awaited briefly, and `tailscale up`
-# runs in a background worker with its own timeout. A slow, offline or broken
-# Tailscale never delays or prevents T3 Code startup; every failure is logged
-# as a warning instead. The auth key only ever reaches the CLI through a 0600
-# file, never through argv or the log.
+# runs in a background worker with its own timeout. A slow daemon that opens
+# its socket later is still brought up by a background worker. A slow, offline
+# or broken Tailscale never delays or prevents T3 Code startup; every failure
+# is logged as a warning instead. The auth key only ever reaches the CLI
+# through a 0600 file, never through argv or the log.
 
 TAILSCALE_STATE_DIR="${TAILSCALE_STATE_DIR:-/data/tailscale}"
 TAILSCALE_STATE_FILE="${TAILSCALE_STATE_FILE:-${TAILSCALE_STATE_DIR}/tailscaled.state}"
@@ -15,8 +16,16 @@ TAILSCALE_SOCKET="${TAILSCALE_SOCKET:-/var/run/tailscale/tailscaled.sock}"
 TAILSCALE_SOCKET_WAIT_SECONDS="${TAILSCALE_SOCKET_WAIT_SECONDS:-5}"
 TAILSCALE_SOCKET_POLL_SECONDS="${TAILSCALE_SOCKET_POLL_SECONDS:-0.2}"
 TAILSCALE_DAEMON_POLL_SECONDS="${TAILSCALE_DAEMON_POLL_SECONDS:-2}"
+TAILSCALE_STATUS_TIMEOUT_SECONDS="${TAILSCALE_STATUS_TIMEOUT_SECONDS:-5}"
 TAILSCALE_UP_TIMEOUT_SECONDS="${TAILSCALE_UP_TIMEOUT_SECONDS:-30}"
 TAILSCALE_DEFAULT_HOSTNAME="t3-vibecoding"
+
+# Log a non-fatal Tailscale warning; bring-up always continues instead of
+# aborting T3 Code startup.
+_tailscale_warn() {
+  bashio::log.warning "$*"
+  return 0
+}
 
 _tailscale_persist_auth_key() {
   local key="$1" tmp="${TAILSCALE_AUTH_KEY_FILE}.tmp"
@@ -39,15 +48,25 @@ _tailscale_prepare() {
   _tailscale_persist_auth_key "${STARTUP_OPTIONS[tailscale_auth_key]}"
 }
 
+# Wait for the Tailscale daemon socket while the daemon is alive.
+# Usage: _tailscale_wait_for_socket <pid> [<timeout-seconds>|none]
+# Returns 0 when the socket is ready, 1 when the daemon exits first, and 2 when
+# the deadline expires while the daemon is still alive. Omitting the timeout
+# uses TAILSCALE_SOCKET_WAIT_SECONDS; "none" polls until the socket appears or
+# the daemon exits.
 _tailscale_wait_for_socket() {
-  local pid="$1" deadline=$((SECONDS + TAILSCALE_SOCKET_WAIT_SECONDS))
+  local pid="$1" timeout="${2-${TAILSCALE_SOCKET_WAIT_SECONDS}}" deadline=""
+
+  if [ "${timeout}" != "none" ]; then
+    deadline=$((SECONDS + timeout))
+  fi
 
   while [ ! -e "${TAILSCALE_SOCKET}" ]; do
     if ! kill -0 "${pid}" 2>/dev/null; then
       wait "${pid}" 2>/dev/null || true
       return 1
     fi
-    if [ "${SECONDS}" -ge "${deadline}" ]; then
+    if [ -n "${deadline}" ] && [ "${SECONDS}" -ge "${deadline}" ]; then
       return 2
     fi
     sleep "${TAILSCALE_SOCKET_POLL_SECONDS}"
@@ -65,26 +84,48 @@ _tailscale_monitor_daemon() {
   while kill -0 "${pid}" 2>/dev/null; do
     sleep "${TAILSCALE_DAEMON_POLL_SECONDS}"
   done
-  bashio::log.warning "Tailscale daemon exited; Tailscale is offline until the add-on restarts"
+  _tailscale_warn "Tailscale daemon exited; Tailscale is offline until the add-on restarts"
+}
+
+# Ask the local daemon for its backend state. Command failure, malformed JSON
+# or a missing field returns an empty state so bring-up falls back to passing
+# the configured auth key instead of blocking.
+_tailscale_backend_state() {
+  local json=""
+
+  if json="$(startup_run_as_dev timeout "${TAILSCALE_STATUS_TIMEOUT_SECONDS}" tailscale status --json </dev/null 2>/dev/null)"; then
+    printf '%s' "${json}" | jq -r '.BackendState // empty' 2>/dev/null || true
+  fi
+  return 0
 }
 
 # Background worker: bring the node up with a bounded timeout and log the
 # outcome. Runs after tailscale_start returned, so T3 Code is never delayed.
 _tailscale_up() {
-  local hostname="$1" state_existed="$2" status=0
+  local hostname="$1" status=0 backend_state=""
   local -a up_args=(up --ssh "--hostname=${hostname}" --accept-dns=false)
 
   if startup_tailscale_force_reauth_enabled; then
-    # Recovery switch: re-authenticate even when persisted state exists, so a
-    # node whose key expired or whose one-off key was replaced can be
+    # Recovery switch: re-authenticate even when the node reports Running,
+    # so a node whose key expired or whose one-off key was replaced can be
     # re-enrolled with the currently configured key. The key reaches the CLI
     # through the 0600 file, never through argv or the log.
     up_args+=(--force-reauth "--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}")
     bashio::log.info "Tailscale force re-authentication requested: re-authenticating with the configured auth key"
-  elif [ "${state_existed}" -eq 0 ]; then
-    up_args+=("--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}")
   else
-    bashio::log.info "Tailscale persisted state found: reusing node registration without the auth key"
+    # Gate on the node's backend state, not on state-file existence:
+    # tailscaled writes the state file before authentication succeeds, so a
+    # persisted file can still belong to a node that needs login. Reusing the
+    # registration only when Running keeps a consumed one-off key out of normal
+    # restarts while still passing the configured key after a failed first
+    # authentication.
+    backend_state="$(_tailscale_backend_state)"
+    if [ "${backend_state}" = "Running" ]; then
+      bashio::log.info "Tailscale node is running: reusing persisted registration without the auth key"
+    else
+      bashio::log.info "Tailscale node is not running (state ${backend_state:-unknown}): authenticating with the configured auth key"
+      up_args+=("--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}")
+    fi
   fi
 
   bashio::log.info "Bringing Tailscale up (hostname ${hostname}, Tailscale SSH enabled)"
@@ -95,15 +136,28 @@ _tailscale_up() {
     return 0
   fi
   if [ "${status}" -eq 124 ]; then
-    bashio::log.warning "Tailscale up timed out after ${TAILSCALE_UP_TIMEOUT_SECONDS}s; continuing without Tailscale"
+    _tailscale_warn "Tailscale up timed out after ${TAILSCALE_UP_TIMEOUT_SECONDS}s; continuing without Tailscale"
   else
-    bashio::log.warning "Tailscale up failed (exit ${status}); continuing without Tailscale"
+    _tailscale_warn "Tailscale up failed (exit ${status}); continuing without Tailscale"
   fi
   return 0
 }
 
+# Background worker for a slow daemon: keep polling for its socket while the
+# daemon stays alive, then run the normal bring-up. The daemon monitor owns
+# the exit warning, so this worker returns silently if the daemon exits first.
+_tailscale_wait_and_up() {
+  local pid="$1" hostname="$2" socket_status=0
+
+  _tailscale_wait_for_socket "${pid}" none || socket_status=$?
+  if [ "${socket_status}" -ne 0 ]; then
+    return 0
+  fi
+  _tailscale_up "${hostname}"
+}
+
 tailscale_start() {
-  local hostname state_existed=0 wait_status=0 daemon_pid
+  local hostname socket_status=0 daemon_pid
 
   if ! bashio::var.has_value "${STARTUP_OPTIONS[tailscale_auth_key]:-}"; then
     bashio::log.info "Tailscale disabled: no auth key configured"
@@ -115,14 +169,10 @@ tailscale_start() {
     hostname="${TAILSCALE_DEFAULT_HOSTNAME}"
   fi
 
-  if [ -e "${TAILSCALE_STATE_FILE}" ]; then
-    state_existed=1
-  fi
-
   bashio::log.info "Tailscale enabled (hostname ${hostname})"
 
   if ! _tailscale_prepare; then
-    bashio::log.warning "Tailscale setup failed: cannot prepare state directories or auth key; continuing without Tailscale"
+    _tailscale_warn "Tailscale setup failed: cannot prepare state directories or auth key; continuing without Tailscale"
     return 0
   fi
 
@@ -135,25 +185,26 @@ tailscale_start() {
     --socket="${TAILSCALE_SOCKET}" </dev/null &
   daemon_pid=$!
 
-  _tailscale_wait_for_socket "${daemon_pid}" || wait_status=$?
-  if [ "${wait_status}" -eq 1 ]; then
-    bashio::log.warning "Tailscale daemon exited before opening ${TAILSCALE_SOCKET}; continuing without Tailscale"
-    return 0
-  fi
-  if [ "${wait_status}" -ne 0 ]; then
-    # The daemon is still alive but slow: keep monitoring it so a later exit is
-    # logged, and let T3 Code start without waiting any longer.
-    _tailscale_monitor_daemon "${daemon_pid}" </dev/null &
-    bashio::log.warning "Tailscale daemon did not open ${TAILSCALE_SOCKET} within ${TAILSCALE_SOCKET_WAIT_SECONDS}s; continuing without Tailscale"
+  _tailscale_wait_for_socket "${daemon_pid}" || socket_status=$?
+  if [ "${socket_status}" -eq 1 ]; then
+    _tailscale_warn "Tailscale daemon exited before opening ${TAILSCALE_SOCKET}; continuing without Tailscale"
     return 0
   fi
 
   _tailscale_monitor_daemon "${daemon_pid}" </dev/null &
 
+  if [ "${socket_status}" -eq 2 ]; then
+    # The daemon is alive but slow: keep polling in the background and run the
+    # normal bring-up once the socket appears. T3 Code starts now.
+    ( _tailscale_wait_and_up "${daemon_pid}" "${hostname}" ) </dev/null &
+    _tailscale_warn "Tailscale daemon did not open ${TAILSCALE_SOCKET} within ${TAILSCALE_SOCKET_WAIT_SECONDS}s; continuing startup and waiting in the background"
+    return 0
+  fi
+
   # Detach the worker's stdin and return immediately: T3 Code starts now, and
   # the worker logs `tailscale up` success, failure or timeout whenever it
   # settles.
-  ( _tailscale_up "${hostname}" "${state_existed}" ) </dev/null &
+  ( _tailscale_up "${hostname}" ) </dev/null &
   bashio::log.info "Tailscale bring-up continues in the background; T3 Code startup is not blocked"
   return 0
 }

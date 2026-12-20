@@ -18,16 +18,18 @@
   SHA-256-verified Tailscale 1.106.6 static binaries for `amd64` and `arm64`;
   state and a `0600` auth key file persist under `/data/tailscale`, no SSH
   daemon or port 22 is added, and an empty auth key keeps Tailscale stopped
-  and T3 Code unchanged. A `tailscale_force_reauth` recovery switch (default
+  and T3 Code unchanged. The `tailscale_force_reauth` recovery switch (default
   `false`) re-authenticates the node with the configured key on one start when
-  its key expired or its auth state was lost, then normal restarts reuse the
-  persisted state again. Tailscale bring-up never blocks T3 Code startup: the
-  daemon starts before T3 Code, the socket wait is brief, `tailscale up` runs in
-  the background with a bounded timeout, and daemon startup or `tailscale up`
-  failures/timeouts plus a later daemon exit are logged as warnings.
+  its key expired or its auth state was lost; normal restarts reuse persisted
+  state, and a node that is not running is brought up with the configured key
+  again.
 
 ### Fixed
 
+- Keep T3 Code startup non-blocking when Tailscale is slow or unavailable: a
+  slow daemon is awaited in the background, `tailscale up` runs with a bounded
+  30-second timeout, and daemon startup or bring-up failures/timeouts plus a
+  later daemon exit are logged as warnings without stopping T3 Code.
 - Fix the add-on image build: apply `cap_net_raw` to each raw-socket network
   tool with its own `setcap` call, since Debian trixie's `setcap` requires the
   capability before every filename.
