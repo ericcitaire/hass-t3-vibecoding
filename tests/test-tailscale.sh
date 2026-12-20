@@ -63,6 +63,7 @@ reset_tailscale_test() {
     "${TEST_TMP}/t3.log" "${TEST_TMP}/log.info" \
     "${TEST_TMP}/s6-setuidgid.log" "${TEST_TMP}/tailscale.stderr"
   unset 'CONFIG_VALUES[tailscale_auth_key]' 'CONFIG_VALUES[tailscale_hostname]' \
+    'CONFIG_VALUES[tailscale_force_reauth]' \
     STUB_TAILSCALED_NO_SOCKET STUB_TAILSCALED_NO_STATE STUB_TAILSCALED_EXIT \
     STUB_TAILSCALE_UP_EXIT STUB_TAILSCALE_UP_SLEEP
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
@@ -172,10 +173,64 @@ test_custom_hostname_and_persisted_state_skip_auth_key() {
     "tailscale up --ssh --hostname=my-vibecoding --accept-dns=false"
   case "${second_cli}" in
     *"--auth-key"*) fail "auth key re-supplied despite persisted state" ;;
+    *"--force-reauth"*) fail "re-authentication requested on a normal restart" ;;
   esac
   assert_file "${TAILSCALE_AUTH_KEY_FILE}"
   assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
   assert_no_secret_in_logs "${secret}"
+}
+
+test_force_reauth_reauthenticates_with_configured_key() {
+  reset_tailscale_test
+  local secret="tskey-auth-ROTATED-789"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  CONFIG_VALUES[tailscale_force_reauth]="true"
+  startup_load_options
+
+  # A persisted (but expired) node registration must not stop the recovery.
+  mkdir -p "${TAILSCALE_STATE_DIR}"
+  printf 'expired-state\n' > "${TAILSCALE_STATE_FILE}"
+
+  tailscale_start 2>"${TEST_TMP}/tailscale.stderr"
+
+  local cli
+  cli="$(cat "${TEST_TMP}/tailscale.log")"
+  assert_eq "${cli}" \
+    "tailscale up --ssh --hostname=t3-vibecoding --accept-dns=false --force-reauth --auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
+
+  assert_eq "$(cat "${TAILSCALE_AUTH_KEY_FILE}")" "${secret}"
+  assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
+  assert_contains "$(cat "${TEST_TMP}/log.info")" "force re-authentication"
+
+  assert_no_secret_in_logs "${secret}"
+}
+
+test_force_reauth_on_fresh_state_passes_force_reauth() {
+  reset_tailscale_test
+  local secret="tskey-auth-FRESH-012"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  CONFIG_VALUES[tailscale_force_reauth]="true"
+  startup_load_options
+
+  tailscale_start 2>"${TEST_TMP}/tailscale.stderr"
+
+  assert_eq "$(cat "${TEST_TMP}/tailscale.log")" \
+    "tailscale up --ssh --hostname=t3-vibecoding --accept-dns=false --force-reauth --auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
+  assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
+  assert_no_secret_in_logs "${secret}"
+}
+
+test_force_reauth_alone_does_not_start_tailscale() {
+  reset_tailscale_test
+  CONFIG_VALUES[tailscale_force_reauth]="true"
+  startup_load_options
+
+  tailscale_start 2>"${TEST_TMP}/tailscale.stderr"
+
+  assert_no_file "${TEST_TMP}/tailscaled.log"
+  assert_no_file "${TEST_TMP}/tailscale.log"
+  [ ! -e "${TAILSCALE_STATE_DIR}" ] || fail "state directory created while disabled"
+  assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale disabled"
 }
 
 test_daemon_failure_warns_and_t3_still_starts() {
@@ -233,6 +288,9 @@ test_up_timeout_warns_and_continues() {
 run_test test_disabled_does_not_start_tailscale_and_keeps_t3_launch
 run_test test_auth_key_starts_userspace_daemon_and_ssh_up
 run_test test_custom_hostname_and_persisted_state_skip_auth_key
+run_test test_force_reauth_reauthenticates_with_configured_key
+run_test test_force_reauth_on_fresh_state_passes_force_reauth
+run_test test_force_reauth_alone_does_not_start_tailscale
 run_test test_daemon_failure_warns_and_t3_still_starts
 run_test test_up_failure_warns_and_t3_still_starts
 run_test test_up_timeout_warns_and_continues

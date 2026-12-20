@@ -90,7 +90,14 @@ tailscale_start() {
   fi
 
   up_args=(up --ssh "--hostname=${hostname}" --accept-dns=false)
-  if [ "${state_existed}" -eq 0 ]; then
+  if startup_tailscale_force_reauth_enabled; then
+    # Recovery switch: re-authenticate even when persisted state exists, so a
+    # node whose key expired or whose one-off key was replaced can be
+    # re-enrolled with the currently configured key. The key reaches the CLI
+    # through the 0600 file, never through argv or the log.
+    up_args+=(--force-reauth "--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}")
+    bashio::log.info "Tailscale force re-authentication requested: re-authenticating with the configured auth key"
+  elif [ "${state_existed}" -eq 0 ]; then
     up_args+=("--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}")
   else
     bashio::log.info "Tailscale persisted state found: reusing node registration without the auth key"

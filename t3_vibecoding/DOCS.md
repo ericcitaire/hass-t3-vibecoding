@@ -64,6 +64,7 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
 | `t3_settings_json` | *(empty)* | JSON merged into `<T3CODE_HOME>/userdata/settings.json`. |
 | `tailscale_auth_key` | *(empty)* | Optional masked Tailscale auth key. When set, the add-on runs a userspace Tailscale node with Tailscale SSH; prefer a one-off key. |
 | `tailscale_hostname` | *(empty)* | Tailscale node hostname; defaults to `t3-vibecoding` when empty. |
+| `tailscale_force_reauth` | `false` | Temporary recovery switch: re-authenticate the Tailscale node with `tailscale_auth_key` on the next start, even when persisted state exists. Turn it back off once the node is up. |
 
 The **container port** is fixed: `4096` for T3 Code. To change the **host**
 port, use the add-on network settings in Home Assistant; `webui` and the
@@ -131,6 +132,33 @@ expect two devices in the tailnet, because the add-on needs the tailnet inside
 its own container and filesystem. No SSH server is installed and port 22 is not
 published. Leave `tailscale_auth_key` empty to keep Tailscale stopped and T3
 Code launched exactly as before.
+
+#### Recovering an expired or lost Tailscale node
+
+A Tailscale node key expires (180 days by default) and can also be revoked from
+the admin console. When that happens the add-on keeps reusing its persisted but
+stale registration, so "Open in VS Code" stops working even though T3 Code
+itself is fine. Recover the node without deleting state or rebuilding the
+add-on:
+
+1. In the Tailscale admin console, generate a **new one-off auth key** for this
+   node. Optionally disable key expiry for the node instead, if you would rather
+   not repeat this every 180 days.
+2. Paste the new key into `tailscale_auth_key`, replacing the old one.
+3. Turn on `tailscale_force_reauth` and start the add-on **once**. Bring-up then
+   passes `--force-reauth` together with the configured key, so the node
+   re-registers even though persisted state exists. A new (fresh) node also gets
+   `--force-reauth`; it is harmless there.
+4. Turn `tailscale_force_reauth` back **off** and restart the add-on. Normal
+   restarts reuse the persisted state, do not re-authenticate and do not resend
+   the consumed one-off key.
+
+`tailscale_force_reauth` is a temporary recovery switch, not a permanent
+setting, mirroring the Home Assistant Tailscale add-on's guidance. Leaving it on
+re-authenticates on every start: a one-off key is consumed by the first of those
+starts, so the next restart fails to re-authenticate and the node drops out of
+the tailnet again. The key itself is never printed: it reaches `tailscale` as
+`--auth-key=file:/data/tailscale/auth-key`, a `0600` file owned by `dev`.
 
 ## Terminal and file editing
 
@@ -356,6 +384,21 @@ the device, so installation and updates only wait for the download.
   `docker exec -it -u dev -e HOME=/data/home addon_local_t3_vibecoding t3 auth pairing create --base-dir /data/t3code --base-url http://<box-IP>:4096`
   creates a fresh link with the standard scopes. Update a T3 desktop client to
   the same 0.1.x release as the server before re-pairing.
+- **"Open in VS Code" offers no Tailscale target, or the node shows as expired
+  or offline in the admin console**: the node's key expired or its auth state
+  was lost. Follow *Recovering an expired or lost Tailscale node* above: create
+  a new one-off auth key, paste it into `tailscale_auth_key`, enable
+  `tailscale_force_reauth` for one start, then turn it back off. Check the log
+  for `Tailscale enabled`, `Tailscale up` and `Tailscale up failed`. A tagged
+  key also needs an explicit SSH ACL rule before the node is offered as a
+  target.
+- **Tailscale re-authentication fails**: read the add-on log. `Tailscale force
+  re-authentication requested` confirms `--force-reauth` was passed, then
+  `Tailscale up failed (exit N)` or `Tailscale up timed out after 30s` gives the
+  outcome. The usual causes are a one-off key that was already used, an expired
+  or revoked key, or a key generated in a different tailnet. Generate a fresh
+  key and start again. T3 Code still starts when this fails, so the log is the
+  only place the error appears; the key is never printed.
 - **Old code-server data**: 0.9.0 removed code-server. Settings and extensions
   left behind are inert; reclaim the space with
   `rm -rf /data/home/.config/code-server /data/home/.local/share/code-server`.

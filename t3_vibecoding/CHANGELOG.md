@@ -18,7 +18,10 @@
   SHA-256-verified Tailscale 1.106.6 static binaries for `amd64` and `arm64`;
   state and a `0600` auth key file persist under `/data/tailscale`, no SSH
   daemon or port 22 is added, and an empty auth key keeps Tailscale stopped
-  and T3 Code unchanged.
+  and T3 Code unchanged. A `tailscale_force_reauth` recovery switch (default
+  `false`) re-authenticates the node with the configured key on one start when
+  its key expired or its auth state was lost, then normal restarts reuse the
+  persisted state again.
 
 ### Fixed
 

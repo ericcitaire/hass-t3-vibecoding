@@ -26,6 +26,8 @@ class OptionsTest(unittest.TestCase):
         self.assertEqual(config["schema"]["tailscale_auth_key"], "password?")
         self.assertEqual(config["options"]["tailscale_hostname"], "")
         self.assertEqual(config["schema"]["tailscale_hostname"], "str?")
+        self.assertIs(config["options"]["tailscale_force_reauth"], False)
+        self.assertEqual(config["schema"]["tailscale_force_reauth"], "bool")
 
     def test_option_truth_check_passes(self):
         completed = subprocess.run(
