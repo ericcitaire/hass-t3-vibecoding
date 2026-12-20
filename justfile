@@ -10,10 +10,11 @@ verify:
     python3 scripts/verify-versions.py
     python3 scripts/verify-network-tools.py
 
-# Startup, credentials, and Python unit tests.
+# Startup, credentials, Tailscale, and Python unit tests.
 test:
     bash tests/test-startup.sh
     bash tests/test-credentials.sh
+    bash tests/test-tailscale.sh
     python3 -m unittest discover --start-directory tests --pattern "test_*.py"
 
 # Build the add-on image locally. Requires Docker.

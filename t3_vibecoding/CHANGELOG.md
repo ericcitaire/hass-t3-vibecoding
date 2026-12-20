@@ -11,6 +11,14 @@
   global IPv4 address once T3 listens on loopback. Malformed values fail
   closed, probe failures are logged, and the documentation states that this
   probe does not report full T3 health.
+- Add optional Tailscale support for T3 Code's "Open in VS Code": set the
+  masked `tailscale_auth_key` option to run a userspace `tailscaled` as `dev`
+  and bring the node up with Tailscale SSH, and optionally set
+  `tailscale_hostname` (default `t3-vibecoding`). The image pins
+  SHA-256-verified Tailscale 1.106.6 static binaries for `amd64` and `arm64`;
+  state and a `0600` auth key file persist under `/data/tailscale`, no SSH
+  daemon or port 22 is added, and an empty auth key keeps Tailscale stopped
+  and T3 Code unchanged.
 
 ### Fixed
 

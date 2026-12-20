@@ -64,6 +64,7 @@ ARG T3_VERSION=0.1.16
 ARG CLAUDE_CODE_VERSION=2.1.352
 ARG CODEX_VERSION=0.178.0
 ARG COPILOT_VERSION=1.0.128
+ARG TAILSCALE_VERSION=1.106.6
 ARG BUILD_VERSION
 
 RUN npm install -g --omit=dev --no-audit --no-fund \
@@ -85,6 +86,27 @@ RUN npm install -g --omit=dev --no-audit --no-fund \
  && rm -rf /usr/lib/node_modules/@opencode/cli-linux-* \
  && npm cache clean --force \
  && rm -rf /root/.npm
+
+# Tailscale runs unprivileged in userspace-networking mode: install the pinned
+# official static binaries for each supported architecture after verifying the
+# published tarball SHA-256. No SSH daemon, TUN device or NET_ADMIN is needed.
+RUN arch="$(dpkg --print-architecture)" \
+ && case "${arch}" in \
+      amd64) tailscale_arch="amd64" \
+             tailscale_sha256="c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7" \
+             ;; \
+      arm64) tailscale_arch="arm64" \
+             tailscale_sha256="76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28" \
+             ;; \
+      *) echo "Unsupported architecture for Tailscale: ${arch}" >&2; exit 1 ;; \
+    esac \
+ && tarball="/tmp/tailscale_${TAILSCALE_VERSION}_${tailscale_arch}.tgz" \
+ && curl -fsSL "https://pkgs.tailscale.com/stable/tailscale_${TAILSCALE_VERSION}_${tailscale_arch}.tgz" -o "${tarball}" \
+ && printf '%s  %s\n' "${tailscale_sha256}" "${tarball}" | sha256sum -c - \
+ && tar -xzf "${tarball}" -C /tmp \
+ && install -m 0755 "/tmp/tailscale_${TAILSCALE_VERSION}_${tailscale_arch}/tailscale" /usr/local/bin/tailscale \
+ && install -m 0755 "/tmp/tailscale_${TAILSCALE_VERSION}_${tailscale_arch}/tailscaled" /usr/local/bin/tailscaled \
+ && rm -rf "${tarball}" "/tmp/tailscale_${TAILSCALE_VERSION}_${tailscale_arch}"
 
 RUN mkdir -p /etc/t3-vibecoding \
  && jq -n \

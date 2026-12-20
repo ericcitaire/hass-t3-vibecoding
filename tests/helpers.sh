@@ -10,10 +10,11 @@ trap 'rm -rf "${TEST_TMP}"' EXIT
 STUB_DIR="${TEST_TMP}/bin"
 mkdir -p "${STUB_DIR}"
 
-cat > "${STUB_DIR}/s6-setuidgid" <<'EOF'
+cat > "${STUB_DIR}/s6-setuidgid" <<EOF
 #!/usr/bin/env bash
+printf 's6-setuidgid %s\n' "\$*" >> "${TEST_TMP}/s6-setuidgid.log"
 shift
-exec "$@"
+exec "\$@"
 EOF
 
 cat > "${STUB_DIR}/git" <<EOF

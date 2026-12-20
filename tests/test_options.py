@@ -20,6 +20,13 @@ class OptionsTest(unittest.TestCase):
         self.assertIs(config["options"]["lan_access"], True)
         self.assertEqual(config["schema"]["lan_access"], "bool")
 
+    def test_tailscale_options_default_to_empty(self):
+        config = yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(config["options"]["tailscale_auth_key"], "")
+        self.assertEqual(config["schema"]["tailscale_auth_key"], "password?")
+        self.assertEqual(config["options"]["tailscale_hostname"], "")
+        self.assertEqual(config["schema"]["tailscale_hostname"], "str?")
+
     def test_option_truth_check_passes(self):
         completed = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "verify-options.py")],

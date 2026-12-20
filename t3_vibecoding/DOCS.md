@@ -39,6 +39,10 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
   Copilot CLI): pinned stable versions, installed globally with npm. Claude Code
   and Codex back T3's `claudeAgent` and `codex` drivers; Copilot CLI is
   available in the integrated terminal.
+- `tailscale` 1.106.6 (official static `tailscale` and `tailscaled` binaries,
+  pinned with the `TAILSCALE_VERSION` build arg and SHA-256 verified at build
+  time): an optional userspace tailnet node for "Open in VS Code". No SSH
+  daemon is installed.
 - `just` (the command runner, https://just.systems/): the Debian package, with
   its man page and shell completions. Agents and the integrated terminal can
   run the `justfile` recipes of the workspace.
@@ -58,6 +62,8 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
 | `opencode_config_json` | *(empty)* | JSON → `~/.config/opencode/opencode.json`. |
 | `opencode_auth_json` | *(empty)* | JSON → `~/.local/share/opencode/auth.json`. |
 | `t3_settings_json` | *(empty)* | JSON merged into `<T3CODE_HOME>/userdata/settings.json`. |
+| `tailscale_auth_key` | *(empty)* | Optional masked Tailscale auth key. When set, the add-on runs a userspace Tailscale node with Tailscale SSH; prefer a one-off key. |
+| `tailscale_hostname` | *(empty)* | Tailscale node hostname; defaults to `t3-vibecoding` when empty. |
 
 The **container port** is fixed: `4096` for T3 Code. To change the **host**
 port, use the add-on network settings in Home Assistant; `webui` and the
@@ -97,6 +103,34 @@ succeeds, this probe is **not a full T3 Code health check**. Once T3 Code is
 listening, a T3 process that hangs while its loopback socket remains open can
 leave the watchdog green; if T3 exits, the container exits and the Supervisor
 restarts it. With `lan_access: true`, the watchdog probes T3 Code directly.
+
+### Open in VS Code over Tailscale
+
+T3 Code's **Open in VS Code** action can open the current project in a local
+VS Code window through VS Code Remote-SSH over Tailscale. It is opt-in and adds
+no SSH daemon or published LAN port:
+
+1. In the Tailscale admin console, generate an **auth key** (prefer a one-off
+   key) and paste it into `tailscale_auth_key` (masked in the UI).
+2. Optionally set `tailscale_hostname`; when empty the node uses
+   `t3-vibecoding`.
+3. Start the add-on. With an auth key configured, the add-on starts
+   `tailscaled` as `dev` in userspace networking mode and brings the node up
+   with Tailscale SSH enabled and `--accept-dns=false`. Node state and the
+   `0600` auth key file live under `/data/tailscale`. Once the node is
+   registered, later restarts reuse the persisted state without resending the
+   consumed one-off key.
+4. Install and connect the Tailscale client on the machine running VS Code to
+   the same tailnet.
+5. Use **Open in VS Code** in T3 Code. The target is the add-on's Tailscale
+   MagicDNS name and the `dev` user, and VS Code opens the project path inside
+   the add-on container.
+
+This node is separate from the official Home Assistant Tailscale add-on node:
+expect two devices in the tailnet, because the add-on needs the tailnet inside
+its own container and filesystem. No SSH server is installed and port 22 is not
+published. Leave `tailscale_auth_key` empty to keep Tailscale stopped and T3
+Code launched exactly as before.
 
 ## Terminal and file editing
 
@@ -261,6 +295,7 @@ configuration persists in `/data/home/.config/gh`.
 |---|---|---|
 | `/data/home` | `dev`'s `HOME`, agent CLIs and `gh` config, secrets | yes (`/data`) |
 | `/data/t3code` | `T3CODE_HOME`: userdata, caches, worktrees, logs | yes (`/data`) |
+| `/data/tailscale` | Tailscale node state and `0600` auth key file (when configured) | yes (`/data`) |
 | `/share/vibecoding` | Project source code | yes (`share` folder) |
 | `/tmp/opencode` | Scratch directory T3 Code points agents at, owned by `dev` | no (container) |
 
@@ -369,7 +404,9 @@ the device, so installation and updates only wait for the download.
 The add-on pins five components in the `Dockerfile`, as build args:
 `@opencode/cli` (`OPENCODE_VERSION`), `t3` (`T3_VERSION`),
 `@anthropic-ai/claude-code` (`CLAUDE_CODE_VERSION`), `@openai/codex`
-(`CODEX_VERSION`) and `@github/copilot` (`COPILOT_VERSION`). The versions
+(`CODEX_VERSION`) and `@github/copilot` (`COPILOT_VERSION`). The
+`TAILSCALE_VERSION` build arg pins the checksum-verified Tailscale static
+binaries separately; it is not part of the npm dependency sweep. The versions
 bundled in a given image are listed under **Bundled components** above and
 stamped at build time into `/etc/t3-vibecoding/versions.json`.
 

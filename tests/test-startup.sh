@@ -17,6 +17,8 @@ test_load_options() {
   CONFIG_VALUES[opencode_config_json]='{"a":1}'
   CONFIG_VALUES[opencode_auth_json]='{"b":2}'
   CONFIG_VALUES[t3_settings_json]='{"c":3}'
+  CONFIG_VALUES[tailscale_auth_key]="tskey-auth-test"
+  CONFIG_VALUES[tailscale_hostname]="my-addon"
 
   startup_load_options
 
@@ -28,6 +30,8 @@ test_load_options() {
   assert_eq "${STARTUP_OPTIONS[opencode_config_json]}" '{"a":1}'
   assert_eq "${STARTUP_OPTIONS[opencode_auth_json]}" '{"b":2}'
   assert_eq "${STARTUP_OPTIONS[t3_settings_json]}" '{"c":3}'
+  assert_eq "${STARTUP_OPTIONS[tailscale_auth_key]}" "tskey-auth-test"
+  assert_eq "${STARTUP_OPTIONS[tailscale_hostname]}" "my-addon"
 }
 
 test_prepare_home() {

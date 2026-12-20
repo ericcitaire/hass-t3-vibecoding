@@ -29,6 +29,8 @@ options:
   opencode_config_json: ""
   opencode_auth_json: ""
   t3_settings_json: ""
+  tailscale_auth_key: ""
+  tailscale_hostname: ""
 schema:
   workspace: str
   lan_access: bool
@@ -41,3 +43,5 @@ schema:
   opencode_config_json: "str?"
   opencode_auth_json: "str?"
   t3_settings_json: "str?"
+  tailscale_auth_key: "password?"
+  tailscale_hostname: "str?"
