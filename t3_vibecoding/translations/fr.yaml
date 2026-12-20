@@ -28,7 +28,7 @@ configuration:
     description: "JSON optionnel fusionné dans <T3CODE_HOME>/userdata/settings.json (activation des drivers, modèle par défaut)."
   tailscale_auth_key:
     name: "Clé d'authentification Tailscale"
-    description: "Clé d'authentification Tailscale optionnelle (masquée). Si elle est définie, le module exécute un nœud Tailscale en mode utilisateur avec Tailscale SSH pour « Ouvrir dans VS Code » ; préférez une clé à usage unique."
+    description: "Clé d'authentification Tailscale optionnelle (masquée). Si elle est définie, l'add-on exécute un nœud Tailscale en mode utilisateur avec Tailscale SSH pour « Ouvrir dans VS Code » ; préférez une clé à usage unique."
   tailscale_hostname:
     name: "Nom d'hôte Tailscale"
     description: "Nom d'hôte optionnel du nœud Tailscale ; vaut t3-vibecoding par défaut s'il est vide."

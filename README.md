@@ -46,14 +46,19 @@ the add-on `version` instead of building on the device.
 
 CI verifies that options stay consistent across `config.yaml`, translations,
 `DOCS.md` and `run.sh`, that container ports agree, that the configured image
-matches the build workflow, that the PDF tooling is still installed, and that
+matches the build workflow, that the PDF tooling and network toolbox are still
+installed, that release metadata and the Tailscale pin stay coherent, and that
 the browser package list matches the one embedded in T3 Code:
 
 ```bash
 python3 scripts/verify-options.py
+python3 scripts/verify-versions.py
+python3 scripts/verify-network-tools.py
 python3 scripts/verify-pdf-packages.py
 bash tests/test-startup.sh
 bash tests/test-credentials.sh
+bash tests/test-tailscale.sh
+python3 -m unittest discover --start-directory tests --pattern "test_*.py"
 # With a t3 binary from the installed npm package:
 python3 scripts/verify-browser-packages.py --binary /path/to/t3
 ```

@@ -24,7 +24,8 @@ source "${ROOT}/t3_vibecoding/lib/tailscale.sh"
 
 # tailscaled stub: records its argv and pid, persists a state file, opens the
 # socket path it was given, then stays alive (like a real daemon) unless told
-# to exit. STUB_TAILSCALED_EXIT_AFTER_SOCKET makes it exit later, after the
+# to exit. STUB_TAILSCALED_SOCKET_DELAY delays the socket to simulate a slow
+# daemon; STUB_TAILSCALED_EXIT_AFTER_SOCKET makes it exit later, after the
 # socket opened, so the daemon-exit monitor can be observed.
 cat > "${STUB_DIR}/tailscaled" <<EOF
 #!/usr/bin/env bash
@@ -42,6 +43,9 @@ if [ -n "\${state}" ] && [ "\${STUB_TAILSCALED_NO_STATE:-0}" != "1" ]; then
   mkdir -p "\$(dirname "\${state}")"
   printf 'persisted-state\n' > "\${state}"
 fi
+if [ "\${STUB_TAILSCALED_SOCKET_DELAY:-0}" != "0" ]; then
+  sleep "\${STUB_TAILSCALED_SOCKET_DELAY}"
+fi
 if [ "\${STUB_TAILSCALED_NO_SOCKET:-0}" != "1" ] && [ -n "\${socket}" ]; then
   mkdir -p "\$(dirname "\${socket}")"
   : > "\${socket}"
@@ -56,10 +60,18 @@ fi
 exec sleep "\${STUB_TAILSCALED_SLEEP:-30}"
 EOF
 
-# tailscale stub: records its argv and simulates up success, failure or hang.
+# tailscale stub: records its argv, answers `status --json` with a configurable
+# BackendState, and simulates up success, failure or hang.
 cat > "${STUB_DIR}/tailscale" <<EOF
 #!/usr/bin/env bash
 printf 'tailscale %s\n' "\$*" >> "${TEST_TMP}/tailscale.log"
+if [ "\${1:-}" = "status" ] && [ "\${2:-}" = "--json" ]; then
+  if [ "\${STUB_TAILSCALE_STATUS_EXIT:-0}" != "0" ]; then
+    exit "\${STUB_TAILSCALE_STATUS_EXIT}"
+  fi
+  printf '{"BackendState":"%s"}\n' "\${STUB_TAILSCALE_BACKEND_STATE:-NeedsLogin}"
+  exit 0
+fi
 if [ "\${1:-}" = "up" ] && [ "\${STUB_TAILSCALE_UP_SLEEP:-0}" != "0" ]; then
   exec sleep "\${STUB_TAILSCALE_UP_SLEEP}"
 fi
@@ -68,21 +80,45 @@ EOF
 
 chmod +x "${STUB_DIR}/tailscaled" "${STUB_DIR}/tailscale"
 
-# Kill a daemon stub left alive by a test. The background monitor notices the
-# exit and logs it, which is exactly what the production monitor does.
+AUTH_KEY_ARG="--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
+
+# Expected `tailscale up` argv, with optional trailing arguments.
+expected_up() {
+  local hostname="$1"
+  shift
+  printf 'tailscale up --ssh --hostname=%s --accept-dns=false' "${hostname}"
+  if [ "$#" -gt 0 ]; then
+    printf ' %s' "$@"
+  fi
+}
+
+# `tailscale status --json` probes also log to tailscale.log; assert against
+# the up invocations only.
+tailscale_up_lines() {
+  grep '^tailscale up ' "${TEST_TMP}/tailscale.log" 2>/dev/null || true
+}
+
+last_tailscale_up() {
+  tailscale_up_lines | tail -n 1
+}
+
+# Kill a daemon stub left alive by a test, then wait for the background monitor
+# and bring-up workers to notice and exit so no worker outlives the test.
 stop_test_tailscaled() {
   local pid_file="${TEST_TMP}/tailscaled.pid" pid deadline
 
-  [ -f "${pid_file}" ] || return 0
-  pid="$(cat "${pid_file}")"
-  rm -f "${pid_file}"
-  if kill -0 "${pid}" 2>/dev/null; then
-    kill "${pid}" 2>/dev/null || true
-    deadline=$((SECONDS + 2))
-    while kill -0 "${pid}" 2>/dev/null && [ "${SECONDS}" -lt "${deadline}" ]; do
-      sleep 0.02
-    done
+  if [ -f "${pid_file}" ]; then
+    pid="$(cat "${pid_file}")"
+    rm -f "${pid_file}"
+    if kill -0 "${pid}" 2>/dev/null; then
+      kill "${pid}" 2>/dev/null || true
+      deadline=$((SECONDS + 2))
+      while kill -0 "${pid}" 2>/dev/null && [ "${SECONDS}" -lt "${deadline}" ]; do
+        sleep 0.02
+      done
+    fi
   fi
+  wait 2>/dev/null || true
   return 0
 }
 
@@ -97,7 +133,9 @@ reset_tailscale_test() {
     'CONFIG_VALUES[tailscale_force_reauth]' \
     STUB_TAILSCALED_NO_SOCKET STUB_TAILSCALED_NO_STATE STUB_TAILSCALED_EXIT \
     STUB_TAILSCALED_SLEEP STUB_TAILSCALED_EXIT_AFTER_SOCKET \
-    STUB_TAILSCALE_UP_EXIT STUB_TAILSCALE_UP_SLEEP
+    STUB_TAILSCALED_SOCKET_DELAY STUB_TAILSCALE_BACKEND_STATE \
+    STUB_TAILSCALE_STATUS_EXIT STUB_TAILSCALE_UP_EXIT \
+    STUB_TAILSCALE_UP_SLEEP
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
   CONFIG_VALUES[lan_access]="true"
   CONFIG_VALUES[git_name]=""
@@ -154,7 +192,7 @@ test_auth_key_starts_userspace_daemon_and_ssh_up() {
   startup_load_options
 
   run_tailscale_start
-  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale up --ssh"
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
 
   local daemon
   daemon="$(cat "${TEST_TMP}/tailscaled.log")"
@@ -169,14 +207,12 @@ test_auth_key_starts_userspace_daemon_and_ssh_up() {
   assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
   assert_eq "$(cat "${TAILSCALE_AUTH_KEY_FILE}")" "${secret}"
 
-  local cli
-  cli="$(cat "${TEST_TMP}/tailscale.log")"
-  assert_contains "${cli}" \
-    "tailscale up --ssh --hostname=t3-vibecoding --accept-dns=false --auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
+  assert_contains "$(cat "${TEST_TMP}/tailscale.log")" "tailscale status --json"
+  assert_eq "$(last_tailscale_up)" \
+    "$(expected_up t3-vibecoding "${AUTH_KEY_ARG}")"
   assert_contains "$(cat "${TEST_TMP}/s6-setuidgid.log")" \
     "s6-setuidgid dev timeout ${TAILSCALE_UP_TIMEOUT_SECONDS} tailscale up"
 
-  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
   local info
   info="$(cat "${TEST_TMP}/log.info")"
   assert_contains "${info}" "Tailscale enabled"
@@ -194,33 +230,70 @@ test_custom_hostname_and_persisted_state_skip_auth_key() {
   startup_load_options
 
   run_tailscale_start
-  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale up --ssh --hostname=my-vibecoding"
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname my-vibecoding"
   stop_test_tailscaled
 
-  local first_cli
-  first_cli="$(cat "${TEST_TMP}/tailscale.log")"
-  assert_contains "${first_cli}" "--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
+  assert_eq "$(last_tailscale_up)" \
+    "$(expected_up my-vibecoding "${AUTH_KEY_ARG}")"
   assert_file "${TAILSCALE_STATE_FILE}"
 
-  # A second start reuses the persisted node registration and must not
-  # re-supply the consumed one-off auth key.
+  # A second start sees a Running node and reuses the persisted registration;
+  # the consumed one-off key must not be supplied again.
+  export STUB_TAILSCALE_BACKEND_STATE="Running"
   rm -f "${TEST_TMP}/tailscaled.log" "${TEST_TMP}/tailscale.log" \
     "${TEST_TMP}/s6-setuidgid.log"
   rm -rf "$(dirname "${TAILSCALE_SOCKET}")"
 
   run_tailscale_start
+  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale status --json"
   wait_for_log "${TEST_TMP}/tailscale.log" "tailscale up --ssh --hostname=my-vibecoding"
 
-  local second_cli
-  second_cli="$(cat "${TEST_TMP}/tailscale.log")"
-  assert_contains "${second_cli}" \
-    "tailscale up --ssh --hostname=my-vibecoding --accept-dns=false"
-  case "${second_cli}" in
-    *"--auth-key"*) fail "auth key re-supplied despite persisted state" ;;
-    *"--force-reauth"*) fail "re-authentication requested on a normal restart" ;;
-  esac
+  assert_eq "$(last_tailscale_up)" "$(expected_up my-vibecoding)"
   assert_file "${TAILSCALE_AUTH_KEY_FILE}"
   assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
+  assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
+}
+
+test_existing_state_with_needs_login_passes_auth_key_without_force_reauth() {
+  reset_tailscale_test
+  local secret="tskey-auth-NEEDSLOGIN"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  # A state file can exist after a failed first authentication; it must not
+  # suppress the configured key on the next start.
+  mkdir -p "${TAILSCALE_STATE_DIR}"
+  printf 'unauthenticated-state\n' > "${TAILSCALE_STATE_FILE}"
+  export STUB_TAILSCALE_BACKEND_STATE="NeedsLogin"
+  startup_load_options
+
+  run_tailscale_start
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
+
+  assert_contains "$(cat "${TEST_TMP}/tailscale.log")" "tailscale status --json"
+  assert_eq "$(last_tailscale_up)" \
+    "$(expected_up t3-vibecoding "${AUTH_KEY_ARG}")"
+  case "$(last_tailscale_up)" in
+    *"--force-reauth"*) fail "force-reauth used without force_reauth enabled" ;;
+  esac
+  assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
+  assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
+}
+
+test_status_probe_failure_falls_back_to_auth_key() {
+  reset_tailscale_test
+  local secret="tskey-auth-STATUSFAIL"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  mkdir -p "${TAILSCALE_STATE_DIR}"
+  printf 'persisted-state\n' > "${TAILSCALE_STATE_FILE}"
+  export STUB_TAILSCALE_STATUS_EXIT=1
+  startup_load_options
+
+  run_tailscale_start
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
+
+  assert_eq "$(last_tailscale_up)" \
+    "$(expected_up t3-vibecoding "${AUTH_KEY_ARG}")"
   assert_no_secret_in_logs "${secret}"
   stop_test_tailscaled
 }
@@ -230,6 +303,8 @@ test_force_reauth_reauthenticates_with_configured_key() {
   local secret="tskey-auth-ROTATED-789"
   CONFIG_VALUES[tailscale_auth_key]="${secret}"
   CONFIG_VALUES[tailscale_force_reauth]="true"
+  # Even a node that reports Running must re-authenticate when requested.
+  export STUB_TAILSCALE_BACKEND_STATE="Running"
   startup_load_options
 
   # A persisted (but expired) node registration must not stop the recovery.
@@ -237,12 +312,10 @@ test_force_reauth_reauthenticates_with_configured_key() {
   printf 'expired-state\n' > "${TAILSCALE_STATE_FILE}"
 
   run_tailscale_start
-  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale up --ssh"
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
 
-  local cli
-  cli="$(cat "${TEST_TMP}/tailscale.log")"
-  assert_eq "${cli}" \
-    "tailscale up --ssh --hostname=t3-vibecoding --accept-dns=false --force-reauth --auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
+  assert_eq "$(last_tailscale_up)" \
+    "$(expected_up t3-vibecoding "--force-reauth" "${AUTH_KEY_ARG}")"
 
   assert_eq "$(cat "${TAILSCALE_AUTH_KEY_FILE}")" "${secret}"
   assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
@@ -260,10 +333,10 @@ test_force_reauth_on_fresh_state_passes_force_reauth() {
   startup_load_options
 
   run_tailscale_start
-  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale up --ssh"
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
 
-  assert_eq "$(cat "${TEST_TMP}/tailscale.log")" \
-    "tailscale up --ssh --hostname=t3-vibecoding --accept-dns=false --force-reauth --auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
+  assert_eq "$(last_tailscale_up)" \
+    "$(expected_up t3-vibecoding "--force-reauth" "${AUTH_KEY_ARG}")"
   assert_mode "${TAILSCALE_AUTH_KEY_FILE}" 600
   assert_no_secret_in_logs "${secret}"
   stop_test_tailscaled
@@ -351,14 +424,38 @@ test_hanging_daemon_does_not_block_t3_launch() {
   [ $((SECONDS - start)) -lt 3 ] || fail "tailscale_start waited for the daemon socket too long"
 
   wait_for_log "${TEST_TMP}/tailscale.out" "did not open"
-  assert_contains "$(cat "${TEST_TMP}/tailscale.out")" "continuing without Tailscale"
-  # The daemon never became ready, so bring-up is skipped rather than left
-  # hanging on a missing socket.
+  assert_contains "$(cat "${TEST_TMP}/tailscale.out")" "waiting in the background"
+  # The daemon never opened the socket, so bring-up has not run.
   assert_no_file "${TEST_TMP}/tailscale.log"
 
   ( startup_exec_t3 ) >/dev/null 2>&1
   assert_contains "$(cat "${TEST_TMP}/t3.log")" "t3 --mode web"
   assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
+}
+
+test_slow_daemon_socket_is_brought_up_in_background() {
+  reset_tailscale_test
+  local secret="tskey-auth-SLOW-SOCKET"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  export STUB_TAILSCALED_SOCKET_DELAY=0.2
+  TAILSCALE_SOCKET_WAIT_SECONDS=0
+  startup_load_options
+
+  local start="${SECONDS}"
+  run_tailscale_start
+  [ $((SECONDS - start)) -lt 2 ] || fail "tailscale_start waited for a slow daemon socket"
+
+  wait_for_log "${TEST_TMP}/tailscale.out" "did not open"
+  assert_contains "$(cat "${TEST_TMP}/tailscale.out")" "waiting in the background"
+
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
+  assert_eq "$(last_tailscale_up)" \
+    "$(expected_up t3-vibecoding "${AUTH_KEY_ARG}")"
+  assert_no_secret_in_logs "${secret}"
+
+  ( startup_exec_t3 ) >/dev/null 2>&1
+  assert_contains "$(cat "${TEST_TMP}/t3.log")" "t3 --mode web"
   stop_test_tailscaled
 }
 
@@ -400,6 +497,8 @@ test_daemon_exit_after_up_is_logged() {
 run_test test_disabled_does_not_start_tailscale_and_keeps_t3_launch
 run_test test_auth_key_starts_userspace_daemon_and_ssh_up
 run_test test_custom_hostname_and_persisted_state_skip_auth_key
+run_test test_existing_state_with_needs_login_passes_auth_key_without_force_reauth
+run_test test_status_probe_failure_falls_back_to_auth_key
 run_test test_force_reauth_reauthenticates_with_configured_key
 run_test test_force_reauth_on_fresh_state_passes_force_reauth
 run_test test_force_reauth_alone_does_not_start_tailscale
@@ -407,6 +506,7 @@ run_test test_daemon_failure_warns_and_t3_still_starts
 run_test test_up_failure_warns_and_t3_still_starts
 run_test test_up_timeout_warns_and_continues
 run_test test_hanging_daemon_does_not_block_t3_launch
+run_test test_slow_daemon_socket_is_brought_up_in_background
 run_test test_hanging_up_does_not_block_t3_launch
 run_test test_daemon_exit_after_up_is_logged
 

@@ -35,6 +35,29 @@ Full browser-based IDE served by the add-on itself, as code-server was; the
 add-on does not provide one.
 _Avoid_: Files panel, editor
 
+**Userspace Tailscale**:
+Tailscale daemon running as `dev` inside the add-on container with
+`--tun=userspace-networking`, without root, a TUN device, `NET_ADMIN` or host
+networking.
+_Avoid_: Host Tailscale, privileged Tailscale
+
+**Tailscale SSH**:
+SSH access to the add-on container authenticated by tailnet identity and
+governed by Tailscale ACLs, with no SSH daemon or LAN port; it backs VS Code
+Remote-SSH.
+_Avoid_: sshd, LAN SSH, SSH server
+
+**Tailscale auth key**:
+Authentication key generated in the Tailscale admin console and stored in
+`tailscale_auth_key`; prefer one-off keys. It reaches `tailscale` through a
+`0600` file, never process arguments or logs.
+_Avoid_: Tailscale password, OAuth secret
+
+**Open in VS Code**:
+T3 Code action that offers a `vscode-remote` target for the add-on's Tailscale
+MagicDNS name and opens the project path over Tailscale SSH.
+_Avoid_: code-server, browser IDE, remote tunnel
+
 **Model gateway**:
 Service between the agent and the model providers that chooses which upstream
 serves a request; the add-on does not provide one.

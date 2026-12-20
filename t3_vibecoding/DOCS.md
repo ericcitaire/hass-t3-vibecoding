@@ -123,9 +123,10 @@ governed by Tailscale ACLs, not by SSH keys distributed inside the add-on.
 3. Start the add-on. With an auth key configured, the add-on starts
    `tailscaled` as `dev` in userspace networking mode and brings the node up
    with Tailscale SSH enabled and `--accept-dns=false`. Node state and the
-   `0600` auth key file live under `/data/tailscale`. Once the node is
-   registered, later restarts reuse the persisted state without resending the
-   consumed one-off key.
+   `0600` auth key file live under `/data/tailscale`. When the node reports
+   `Running`, later restarts reuse the persisted registration without resending
+   the consumed one-off key; if it is not running (for example after a failed
+   first authentication), the configured key is passed again.
 4. Install Tailscale on the machine running VS Code (the client machine) and
    connect it to the same tailnet. The add-on is reached by its Tailscale
    MagicDNS name; a `~/.ssh/config` alias is not needed for the deep link to
@@ -171,18 +172,21 @@ Tailscale SSH authorization is defined in the tailnet policy file:
 #### Failures, logs and startup behavior
 
 Tailscale never blocks T3 Code startup. The add-on starts `tailscaled` before
-T3 Code is exec'd, then waits only briefly (5 seconds) for the daemon socket;
-`tailscale up` runs in a background worker bounded by a 30-second timeout. A
-slow, unavailable or hanging daemon, an invalid or expired auth key, or a failed
-`tailscale up` therefore only produces a warning in the add-on log:
+T3 Code is exec'd, then waits only briefly (5 seconds) for the daemon socket.
+If the daemon is alive but slow to open it, a background worker keeps waiting
+and runs `tailscale up` once the socket appears; `tailscale up` runs with a
+30-second timeout. A slow, unavailable or hanging daemon, an invalid or expired
+auth key, or a failed `tailscale up` therefore only produces a warning in the
+add-on log:
 
 - `Tailscale disabled: no auth key configured` — `tailscale_auth_key` is empty.
 - `Tailscale enabled (hostname …)` and `Starting Tailscale daemon …` —
   bring-up started.
 - `Tailscale up: hostname …` — the node came up with Tailscale SSH enabled.
 - `Tailscale daemon exited before opening …` or `Tailscale daemon did not open
-  … within Ns` — the daemon failed or was too slow to open its socket; T3 Code
-  starts anyway.
+  … within Ns; continuing startup and waiting in the background` — the daemon
+  failed or was slow to open its socket; T3 Code starts anyway, and a slow
+  daemon is still brought up once its socket appears.
 - `Tailscale up failed (exit N)` or `Tailscale up timed out after Ns` — the
   node is offline; T3 Code starts anyway.
 - `Tailscale daemon exited; Tailscale is offline until the add-on restarts` —

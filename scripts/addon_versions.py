@@ -7,7 +7,8 @@ A released add-on version appears on four surfaces that must always agree:
 * ``version`` in ``t3_vibecoding/config.yaml`` (which is also the image tag the
   Supervisor pulls);
 * the top entry of ``t3_vibecoding/CHANGELOG.md``;
-* the component versions quoted in ``t3_vibecoding/DOCS.md``.
+* the component versions and manually pinned Tailscale version quoted in
+  ``t3_vibecoding/DOCS.md``.
 
 ``t3_vibecoding/CHANGELOG.md`` also carries a permanent ``## Unreleased``
 section. Authors add one bullet per user-visible change there, grouped under
@@ -35,8 +36,10 @@ CHANGELOG = f"{ADDON_DIR}/CHANGELOG.md"
 DOCS = f"{ADDON_DIR}/DOCS.md"
 
 SURFACES = (DOCKERFILE, CONFIG, CHANGELOG, DOCS)
+TAILSCALE_ARG = "TAILSCALE_VERSION"
 
 _VERSION = r"v?\d+\.\d+\.\d+"
+_TAILSCALE_DOCS_VERSION = re.compile(rf"`tailscale` ({_VERSION})")
 _VERSION_LINE = re.compile(r"^version:\s*\"(?P<version>[^\"]+)\"\s*$", re.MULTILINE)
 _CHANGELOG_HEADING = re.compile(
     r"^## (?P<version>\d+\.\d+\.\d+)[ \t]*$", re.MULTILINE
@@ -230,6 +233,12 @@ def docs_versions(text: str) -> dict[str, set[str]]:
             values.update(match.group(1) for match in re.finditer(pattern, text))
         found[component.key] = values
     return found
+
+
+def docs_tailscale_versions(text: str) -> set[str]:
+    """Return the versions quoted for the manually pinned Tailscale arg."""
+
+    return {match.group(1) for match in _TAILSCALE_DOCS_VERSION.finditer(text)}
 
 
 def rewrite_docs_versions(text: str, component: Component, previous: str, latest: str) -> str:
@@ -500,6 +509,21 @@ def check_files(files: Mapping[str, str]) -> list[str]:
             errors.append(
                 f"{DOCS}: {component.label} quotes {sorted(values)} but "
                 f"ARG {component.arg}={pinned}"
+            )
+
+    # Tailscale is excluded from the automated dependency sweep, but its manual
+    # pin must still match the version quoted in the documentation.
+    tailscale_pinned = args.get(TAILSCALE_ARG)
+    if tailscale_pinned is None:
+        errors.append(f"{DOCKERFILE}: ARG {TAILSCALE_ARG} is missing")
+    else:
+        tailscale_quoted = docs_tailscale_versions(files[DOCS])
+        if not tailscale_quoted:
+            errors.append(f"{DOCS}: no version quoted for Tailscale")
+        elif tailscale_quoted != {tailscale_pinned}:
+            errors.append(
+                f"{DOCS}: Tailscale quotes {sorted(tailscale_quoted)} but "
+                f"ARG {TAILSCALE_ARG}={tailscale_pinned}"
             )
 
     return errors

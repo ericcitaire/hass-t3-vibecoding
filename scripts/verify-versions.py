@@ -33,7 +33,13 @@ def main() -> int:
     files = addon_versions.read_surfaces(ROOT)
     version = addon_versions.read_config_version(files[addon_versions.CONFIG])
     components = ", ".join(component.label for component in addon_versions.COMPONENTS)
-    print(f"Release metadata OK: {version} with {components}.")
+    tailscale = addon_versions.read_args(files[addon_versions.DOCKERFILE])[
+        addon_versions.TAILSCALE_ARG
+    ]
+    print(
+        f"Release metadata OK: {version} with {components}; "
+        f"Tailscale {tailscale} (manual pin)."
+    )
     return 0
 
 
