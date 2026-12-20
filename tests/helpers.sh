@@ -122,6 +122,24 @@ assert_contains() {
   esac
 }
 
+# Wait, with a bounded deadline, for a line matching a fixed string to appear in
+# a file. Background workers write log lines asynchronously, so tests poll the
+# log instead of sleeping for a guessed duration.
+wait_for_log() {
+  local file="$1" pattern="$2" timeout="${3:-5}"
+  local deadline=$((SECONDS + timeout))
+
+  while :; do
+    if [ -f "${file}" ] && grep -Fq -- "${pattern}" "${file}"; then
+      return 0
+    fi
+    if [ "${SECONDS}" -ge "${deadline}" ]; then
+      fail "timed out waiting for [${pattern}] in ${file}"
+    fi
+    sleep 0.02
+  done
+}
+
 run_test() {
   CURRENT_TEST="$1"
   TESTS_RUN=$((TESTS_RUN + 1))
