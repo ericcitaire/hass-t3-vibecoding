@@ -11,9 +11,25 @@
   global IPv4 address once T3 listens on loopback. Malformed values fail
   closed, probe failures are logged, and the documentation states that this
   probe does not report full T3 health.
+- Add optional Tailscale support for T3 Code's "Open in VS Code": set the
+  masked `tailscale_auth_key` option to run a userspace `tailscaled` as `dev`
+  and bring the node up with Tailscale SSH, and optionally set
+  `tailscale_hostname` (default `t3-vibecoding`). The image pins
+  SHA-256-verified Tailscale 1.106.6 static binaries for `amd64` and `arm64`;
+  state and a `0600` auth key file persist under `/data/tailscale`, no SSH
+  daemon or port 22 is added, and an empty auth key keeps Tailscale stopped
+  and T3 Code unchanged. The `tailscale_force_reauth` recovery switch (default
+  `false`) re-authenticates the node with the configured key on one start when
+  its key expired or its auth state was lost; normal restarts reuse persisted
+  state, and a node that is not running is brought up with the configured key
+  again.
 
 ### Fixed
 
+- Keep T3 Code startup non-blocking when Tailscale is slow or unavailable: a
+  slow daemon is awaited in the background, `tailscale up` runs with a bounded
+  30-second timeout, and daemon startup or bring-up failures/timeouts plus a
+  later daemon exit are logged as warnings without stopping T3 Code.
 - Fix the add-on image build: apply `cap_net_raw` to each raw-socket network
   tool with its own `setcap` call, since Debian trixie's `setcap` requires the
   capability before every filename.

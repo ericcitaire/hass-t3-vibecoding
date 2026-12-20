@@ -10,10 +10,11 @@ trap 'rm -rf "${TEST_TMP}"' EXIT
 STUB_DIR="${TEST_TMP}/bin"
 mkdir -p "${STUB_DIR}"
 
-cat > "${STUB_DIR}/s6-setuidgid" <<'EOF'
+cat > "${STUB_DIR}/s6-setuidgid" <<EOF
 #!/usr/bin/env bash
+printf 's6-setuidgid %s\n' "\$*" >> "${TEST_TMP}/s6-setuidgid.log"
 shift
-exec "$@"
+exec "\$@"
 EOF
 
 cat > "${STUB_DIR}/git" <<EOF
@@ -119,6 +120,24 @@ assert_contains() {
     *"$2"*) ;;
     *) fail "expected [$1] to contain [$2]" ;;
   esac
+}
+
+# Wait, with a bounded deadline, for a line matching a fixed string to appear in
+# a file. Background workers write log lines asynchronously, so tests poll the
+# log instead of sleeping for a guessed duration.
+wait_for_log() {
+  local file="$1" pattern="$2" timeout="${3:-5}"
+  local deadline=$((SECONDS + timeout))
+
+  while :; do
+    if [ -f "${file}" ] && grep -Fq -- "${pattern}" "${file}"; then
+      return 0
+    fi
+    if [ "${SECONDS}" -ge "${deadline}" ]; then
+      fail "timed out waiting for [${pattern}] in ${file}"
+    fi
+    sleep 0.02
+  done
 }
 
 run_test() {

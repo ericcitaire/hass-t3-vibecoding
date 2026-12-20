@@ -26,5 +26,14 @@ configuration:
   t3_settings_json:
     name: "T3 Code settings (JSON)"
     description: "Optional JSON merged into <T3CODE_HOME>/userdata/settings.json (enable drivers, default model)."
+  tailscale_auth_key:
+    name: "Tailscale auth key"
+    description: "Optional Tailscale auth key (masked). When set, the add-on runs a userspace Tailscale node with Tailscale SSH for Open in VS Code; prefer a one-off key."
+  tailscale_hostname:
+    name: "Tailscale hostname"
+    description: "Optional Tailscale node hostname; defaults to t3-vibecoding when empty."
+  tailscale_force_reauth:
+    name: "Tailscale force re-authentication"
+    description: "Temporary recovery switch: re-authenticate the Tailscale node with the configured auth key on the next start, even when persisted state exists. Turn it back off once the node is up."
 network:
   "4096/TCP": "T3 Code web interface"

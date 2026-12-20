@@ -16,6 +16,26 @@ declare -A STARTUP_OPTIONS=()
 declare -a STARTUP_EXTRA_ENV=()
 declare -a STARTUP_DEV_ENV=()
 
+# Normalize a boolean option: absent or null takes the default, malformed
+# values fall back to the safe value with a warning.
+_startup_normalize_bool() {
+  local option="$1" default_value="$2" fallback_value="$3" warning="$4"
+  local value="${STARTUP_OPTIONS[${option}]:-}"
+
+  case "${value}" in
+    "" | "null")
+      value="${default_value}"
+      ;;
+    "true" | "false")
+      ;;
+    *)
+      bashio::log.warning "Invalid ${option} value '${value}': ${warning}"
+      value="${fallback_value}"
+      ;;
+  esac
+  STARTUP_OPTIONS[${option}]="${value}"
+}
+
 startup_load_options() {
   STARTUP_OPTIONS[workspace]="$(bashio::config 'workspace')"
   STARTUP_OPTIONS[lan_access]="$(bashio::config 'lan_access')"
@@ -25,21 +45,19 @@ startup_load_options() {
   STARTUP_OPTIONS[opencode_config_json]="$(bashio::config 'opencode_config_json')"
   STARTUP_OPTIONS[opencode_auth_json]="$(bashio::config 'opencode_auth_json')"
   STARTUP_OPTIONS[t3_settings_json]="$(bashio::config 't3_settings_json')"
+  STARTUP_OPTIONS[tailscale_auth_key]="$(bashio::config 'tailscale_auth_key')"
+  STARTUP_OPTIONS[tailscale_hostname]="$(bashio::config 'tailscale_hostname')"
+  STARTUP_OPTIONS[tailscale_force_reauth]="$(bashio::config 'tailscale_force_reauth')"
 
   # `lan_access` defaults to true (including legacy configs where the option is
   # missing/null). Any malformed value fails closed so a bad option can never
   # silently reopen the LAN HTTP listener.
-  case "${STARTUP_OPTIONS[lan_access]}" in
-    "" | "null" | "true")
-      STARTUP_OPTIONS[lan_access]="true"
-      ;;
-    "false")
-      ;;
-    *)
-      bashio::log.warning "Invalid lan_access value '${STARTUP_OPTIONS[lan_access]}': disabling LAN HTTP access"
-      STARTUP_OPTIONS[lan_access]="false"
-      ;;
-  esac
+  _startup_normalize_bool lan_access true false "disabling LAN HTTP access"
+
+  # `tailscale_force_reauth` is a temporary recovery switch. Absent/null means
+  # off, and a malformed value fails safe to off so a bad option never
+  # re-authenticates the node on every start.
+  _startup_normalize_bool tailscale_force_reauth false false "disabling Tailscale re-authentication"
 }
 
 _startup_build_dev_env() {
@@ -107,6 +125,10 @@ startup_log_versions() {
 
 startup_lan_access_enabled() {
   [ "${STARTUP_OPTIONS[lan_access]:-true}" = "true" ]
+}
+
+startup_tailscale_force_reauth_enabled() {
+  [ "${STARTUP_OPTIONS[tailscale_force_reauth]:-false}" = "true" ]
 }
 
 startup_t3_host() {

@@ -17,6 +17,9 @@ test_load_options() {
   CONFIG_VALUES[opencode_config_json]='{"a":1}'
   CONFIG_VALUES[opencode_auth_json]='{"b":2}'
   CONFIG_VALUES[t3_settings_json]='{"c":3}'
+  CONFIG_VALUES[tailscale_auth_key]="tskey-auth-test"
+  CONFIG_VALUES[tailscale_hostname]="my-addon"
+  CONFIG_VALUES[tailscale_force_reauth]="true"
 
   startup_load_options
 
@@ -28,6 +31,33 @@ test_load_options() {
   assert_eq "${STARTUP_OPTIONS[opencode_config_json]}" '{"a":1}'
   assert_eq "${STARTUP_OPTIONS[opencode_auth_json]}" '{"b":2}'
   assert_eq "${STARTUP_OPTIONS[t3_settings_json]}" '{"c":3}'
+  assert_eq "${STARTUP_OPTIONS[tailscale_auth_key]}" "tskey-auth-test"
+  assert_eq "${STARTUP_OPTIONS[tailscale_hostname]}" "my-addon"
+  assert_eq "${STARTUP_OPTIONS[tailscale_force_reauth]}" "true"
+}
+
+test_tailscale_force_reauth_defaults_off_and_fails_closed() {
+  unset 'CONFIG_VALUES[tailscale_force_reauth]'
+  startup_load_options
+  assert_eq "${STARTUP_OPTIONS[tailscale_force_reauth]}" "false"
+  if startup_tailscale_force_reauth_enabled; then
+    fail "force reauth enabled when option is absent"
+  fi
+
+  for value in "" "null" "false" "yes-please"; do
+    CONFIG_VALUES[tailscale_force_reauth]="${value}"
+    startup_load_options
+    assert_eq "${STARTUP_OPTIONS[tailscale_force_reauth]}" "false"
+    if startup_tailscale_force_reauth_enabled; then
+      fail "force reauth enabled for value [${value}]"
+    fi
+  done
+
+  CONFIG_VALUES[tailscale_force_reauth]="true"
+  startup_load_options
+  assert_eq "${STARTUP_OPTIONS[tailscale_force_reauth]}" "true"
+  startup_tailscale_force_reauth_enabled || fail "force reauth not enabled for true"
+  unset 'CONFIG_VALUES[tailscale_force_reauth]'
 }
 
 test_prepare_home() {
@@ -171,6 +201,7 @@ test_watchdog_probe_logs_when_socat_exits() {
 }
 
 run_test test_load_options
+run_test test_tailscale_force_reauth_defaults_off_and_fails_closed
 run_test test_prepare_home
 run_test test_run_as_dev
 run_test test_log_versions_from_build_stamp
