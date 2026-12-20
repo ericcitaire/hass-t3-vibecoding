@@ -37,6 +37,8 @@ jobs:
         run: bash tests/test-startup.sh
       - name: Test credentials module
         run: bash tests/test-credentials.sh
+      - name: Test Tailscale module
+        run: bash tests/test-tailscale.sh
       - name: Test release metadata helpers
         run: python -m unittest discover --start-directory tests --pattern "test_*.py"
 

@@ -25,6 +25,8 @@ startup_load_options() {
   STARTUP_OPTIONS[opencode_config_json]="$(bashio::config 'opencode_config_json')"
   STARTUP_OPTIONS[opencode_auth_json]="$(bashio::config 'opencode_auth_json')"
   STARTUP_OPTIONS[t3_settings_json]="$(bashio::config 't3_settings_json')"
+  STARTUP_OPTIONS[tailscale_auth_key]="$(bashio::config 'tailscale_auth_key')"
+  STARTUP_OPTIONS[tailscale_hostname]="$(bashio::config 'tailscale_hostname')"
 
   # `lan_access` defaults to true (including legacy configs where the option is
   # missing/null). Any malformed value fails closed so a bad option can never
