@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.23.0
+
 ### Added
 
 - Add a `lan_access` option, enabled by default, to turn off T3 Code's HTTP
@@ -33,6 +35,23 @@
 - Fix the add-on image build: apply `cap_net_raw` to each raw-socket network
   tool with its own `setcap` call, since Debian trixie's `setcap` requires the
   capability before every filename.
+
+### Bundled components
+
+- Update `@opencode/cli` from 2.6.3 to **2.6.6** (the `OPENCODE_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@opencode/cli/v/2.6.6
+- Update `t3` from 0.1.16 to **0.1.17** (the `T3_VERSION` build arg default).
+  Release notes: https://www.npmjs.com/package/t3/v/0.1.17
+- Update `@anthropic-ai/claude-code` from 2.1.352 to **2.1.353** (the
+  `CLAUDE_CODE_VERSION` build arg default). Release notes:
+  https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.353
+- Update `@openai/codex` from 0.178.0 to **0.179.0** (the `CODEX_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@openai/codex/v/0.179.0
+- Update `@github/copilot` from 1.0.128 to **1.0.129** (the `COPILOT_VERSION`
+  build arg default). Release notes:
+  https://www.npmjs.com/package/@github/copilot/v/1.0.129
 
 ## 0.22.0
 
