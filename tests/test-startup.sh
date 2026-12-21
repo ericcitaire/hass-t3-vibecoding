@@ -171,18 +171,33 @@ test_run_as_dev() {
 }
 
 test_log_versions_from_build_stamp() {
-  printf '%s' '{"opencode":"1.2.3","t3":"4.5.6","claude":"7.8.9","codex":"0.4.5","copilot":"6.7.8","addon":"0.9.0"}' > "${VERSIONS_FILE}"
+  printf '%s' '{"opencode":"1.2.3","t3":"4.5.6","claude":"7.8.9","codex":"0.4.5","copilot":"6.7.8","tailscale":"9.8.7","addon":"0.9.0"}' > "${VERSIONS_FILE}"
   rm -f "${TEST_TMP}/log.info"
 
   startup_log_versions
 
   local log
   log="$(cat "${TEST_TMP}/log.info")"
-  assert_contains "${log}" "opencode 1.2.3"
-  assert_contains "${log}" "t3 4.5.6"
-  assert_contains "${log}" "claude 7.8.9"
-  assert_contains "${log}" "codex 0.4.5"
-  assert_contains "${log}" "copilot 6.7.8"
+  assert_contains "${log}" "Bundled versions: opencode 1.2.3, t3 4.5.6"
+  assert_contains "${log}" "Bundled agents: claude 7.8.9, codex 0.4.5, copilot 6.7.8"
+  assert_contains "${log}" "Bundled tools: tailscale 9.8.7"
+  case "${log}" in
+    *"0.9.0"* | *"addon"*) fail "addon version logged as a bundled component" ;;
+  esac
+}
+
+test_log_versions_missing_stamp_warns_and_uses_unknown() {
+  rm -f "${VERSIONS_FILE}" "${TEST_TMP}/log.info" "${TEST_TMP}/warn.log"
+
+  startup_log_versions 2>"${TEST_TMP}/warn.log"
+
+  local log warning
+  log="$(cat "${TEST_TMP}/log.info")"
+  warning="$(cat "${TEST_TMP}/warn.log")"
+  assert_contains "${warning}" "Version stamp missing: ${VERSIONS_FILE}"
+  assert_contains "${log}" "Bundled versions: opencode unknown, t3 unknown"
+  assert_contains "${log}" "Bundled agents: claude unknown, codex unknown, copilot unknown"
+  assert_contains "${log}" "Bundled tools: tailscale unknown"
 }
 
 test_t3_host_follows_lan_access() {
@@ -289,6 +304,7 @@ run_test test_tailscale_serve_true_without_auth_key_is_ignored
 run_test test_prepare_home
 run_test test_run_as_dev
 run_test test_log_versions_from_build_stamp
+run_test test_log_versions_missing_stamp_warns_and_uses_unknown
 run_test test_t3_host_follows_lan_access
 run_test test_t3_launch_invocation
 run_test test_t3_launch_loopback_when_lan_disabled

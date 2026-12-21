@@ -40,6 +40,7 @@ SWEEP_MODE_SWEPT = "swept"
 SWEEP_MODE_MANUAL_PIN = "manual pin"
 SWEEP_MODES = (SWEEP_MODE_SWEPT, SWEEP_MODE_MANUAL_PIN)
 DATASOURCES = ("npm", "github-tags")
+RESERVED_STAMP_KEYS = ("addon",)
 
 _VERSION = r"v?\d+\.\d+\.\d+"
 _VERSION_LINE = re.compile(r"^version:\s*\"(?P<version>[^\"]+)\"\s*$", re.MULTILINE)
@@ -66,6 +67,7 @@ class Component:
     label: str
     short: str
     arg: str
+    stamp_key: str
     docs_patterns: tuple[str, ...]
     sweep_mode: str
     package: str | None = None
@@ -86,6 +88,7 @@ COMPONENTS: tuple[Component, ...] = (
         label="OpenCode CLI",
         short="OpenCode",
         arg="OPENCODE_VERSION",
+        stamp_key="opencode",
         package="@opencode/cli",
         datasource="npm",
         docs_patterns=(rf"`@opencode/cli` ({_VERSION})",),
@@ -97,6 +100,7 @@ COMPONENTS: tuple[Component, ...] = (
         label="T3 Code",
         short="T3",
         arg="T3_VERSION",
+        stamp_key="t3",
         package="t3",
         datasource="npm",
         docs_patterns=(rf"`t3` ({_VERSION})",),
@@ -108,6 +112,7 @@ COMPONENTS: tuple[Component, ...] = (
         label="Claude Code",
         short="Claude Code",
         arg="CLAUDE_CODE_VERSION",
+        stamp_key="claude",
         package="@anthropic-ai/claude-code",
         datasource="npm",
         docs_patterns=(rf"`@anthropic-ai/claude-code` ({_VERSION})",),
@@ -119,6 +124,7 @@ COMPONENTS: tuple[Component, ...] = (
         label="OpenAI Codex CLI",
         short="Codex",
         arg="CODEX_VERSION",
+        stamp_key="codex",
         package="@openai/codex",
         datasource="npm",
         docs_patterns=(rf"`@openai/codex` ({_VERSION})",),
@@ -130,6 +136,7 @@ COMPONENTS: tuple[Component, ...] = (
         label="GitHub Copilot CLI",
         short="Copilot",
         arg="COPILOT_VERSION",
+        stamp_key="copilot",
         package="@github/copilot",
         datasource="npm",
         docs_patterns=(rf"`@github/copilot` ({_VERSION})",),
@@ -141,6 +148,7 @@ COMPONENTS: tuple[Component, ...] = (
         label="Tailscale",
         short="Tailscale",
         arg="TAILSCALE_VERSION",
+        stamp_key="tailscale",
         docs_patterns=(rf"`tailscale` ({_VERSION})",),
         sweep_mode=SWEEP_MODE_MANUAL_PIN,
     ),
@@ -153,10 +161,11 @@ def validate_components(components: Sequence[Component]) -> list[str]:
     errors: list[str] = []
     seen_keys: set[str] = set()
     seen_args: set[str] = set()
+    seen_stamp_keys: dict[str, str] = {}
     seen_patterns: dict[str, str] = {}
     for index, item in enumerate(components, start=1):
         name = item.key or item.arg or f"entry {index}"
-        for field in ("key", "label", "short", "arg"):
+        for field in ("key", "label", "short", "arg", "stamp_key"):
             value = getattr(item, field)
             if not isinstance(value, str) or not value.strip():
                 errors.append(f"catalogue: component {name!r} is missing {field}")
@@ -200,6 +209,20 @@ def validate_components(components: Sequence[Component]) -> list[str]:
                 errors.append(f"catalogue: duplicate build arg {item.arg!r}")
             else:
                 seen_args.add(item.arg)
+        if isinstance(item.stamp_key, str) and item.stamp_key:
+            if item.stamp_key in RESERVED_STAMP_KEYS:
+                errors.append(
+                    f"catalogue: component {name!r} stamp key "
+                    f"{item.stamp_key!r} is reserved"
+                )
+            elif item.stamp_key in seen_stamp_keys:
+                errors.append(
+                    f"catalogue: duplicate stamp key {item.stamp_key!r} on "
+                    f"component {name!r} (already used by "
+                    f"{seen_stamp_keys[item.stamp_key]!r})"
+                )
+            else:
+                seen_stamp_keys[item.stamp_key] = name
         if item.sweep_mode not in SWEEP_MODES:
             errors.append(
                 f"catalogue: component {name!r} has unknown sweep mode "

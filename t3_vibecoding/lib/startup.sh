@@ -114,6 +114,7 @@ startup_log_versions() {
   local claude_code_version="unknown"
   local codex_version="unknown"
   local copilot_version="unknown"
+  local tailscale_version="unknown"
 
   if [ -r "${VERSIONS_FILE}" ]; then
     opencode_version="$(jq -r '.opencode // "unknown"' "${VERSIONS_FILE}")"
@@ -121,12 +122,14 @@ startup_log_versions() {
     claude_code_version="$(jq -r '.claude // "unknown"' "${VERSIONS_FILE}")"
     codex_version="$(jq -r '.codex // "unknown"' "${VERSIONS_FILE}")"
     copilot_version="$(jq -r '.copilot // "unknown"' "${VERSIONS_FILE}")"
+    tailscale_version="$(jq -r '.tailscale // "unknown"' "${VERSIONS_FILE}")"
   else
     bashio::log.warning "Version stamp missing: ${VERSIONS_FILE}"
   fi
 
   bashio::log.info "Bundled versions: opencode ${opencode_version}, t3 ${t3_cli_version}"
   bashio::log.info "Bundled agents: claude ${claude_code_version}, codex ${codex_version}, copilot ${copilot_version}"
+  bashio::log.info "Bundled tools: tailscale ${tailscale_version}"
 }
 
 startup_lan_access_enabled() {

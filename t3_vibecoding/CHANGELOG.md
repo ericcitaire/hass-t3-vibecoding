@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- Include Tailscale in the build-time version stamp (`versions.json`) and the
+  startup version log, so the running image reports every bundled component
+  alongside OpenCode, T3, Claude Code, Codex and Copilot.
+
 ## 0.24.0
 
 ### Added
