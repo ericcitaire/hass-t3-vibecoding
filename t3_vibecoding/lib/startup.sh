@@ -141,6 +141,14 @@ startup_tailscale_serve_enabled() {
   [ "${STARTUP_OPTIONS[tailscale_serve]:-false}" = "true" ]
 }
 
+# Tailscale HTTPS is effective only when the option is enabled and a Tailscale
+# auth key is configured. The T3 launch flag and the stale-route cleanup both
+# key off this single predicate so they cannot drift apart.
+startup_tailscale_serve_effective() {
+  startup_tailscale_serve_enabled &&
+    bashio::var.has_value "${STARTUP_OPTIONS[tailscale_auth_key]:-}"
+}
+
 startup_t3_host() {
   if startup_lan_access_enabled; then
     printf '%s' "${T3_LAN_HOST}"
@@ -218,16 +226,14 @@ startup_exec_t3() {
     lan_state="LAN HTTP access disabled"
   fi
 
-  if startup_tailscale_serve_enabled; then
-    if bashio::var.has_value "${STARTUP_OPTIONS[tailscale_auth_key]:-}"; then
-      # T3 Code owns the Serve route: it probes HTTPS capability, publishes
-      # its local port on HTTPS 443 of the MagicDNS name and repairs the route
-      # on restart. The default HTTPS port 443 needs no port option.
-      tailscale_serve_args+=(--tailscale-serve)
-      tailscale_serve_state="Tailscale HTTPS enabled"
-    else
-      tailscale_serve_state="Tailscale HTTPS ignored: no auth key configured"
-    fi
+  if startup_tailscale_serve_effective; then
+    # T3 Code owns the Serve route: it probes HTTPS capability, publishes
+    # its local port on HTTPS 443 of the MagicDNS name and repairs the route
+    # on restart. The default HTTPS port 443 needs no port option.
+    tailscale_serve_args+=(--tailscale-serve)
+    tailscale_serve_state="Tailscale HTTPS enabled"
+  elif startup_tailscale_serve_enabled; then
+    tailscale_serve_state="Tailscale HTTPS ignored: no auth key configured"
   else
     tailscale_serve_state="Tailscale HTTPS disabled"
   fi

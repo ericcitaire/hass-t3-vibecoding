@@ -28,6 +28,26 @@ _tailscale_warn() {
   return 0
 }
 
+# Run a Tailscale CLI command as `dev` with a bounded timeout. A failure or
+# timeout is logged as a warning carrying the caller's outcome text; the
+# helper returns the command's exit status and never aborts T3 Code startup.
+# Usage: _tailscale_run_bounded <timeout-seconds> <label> <outcome> <command...>
+_tailscale_run_bounded() {
+  local timeout_seconds="$1" label="$2" outcome="$3" status=0
+  shift 3
+
+  startup_run_as_dev timeout "${timeout_seconds}" "$@" </dev/null || status=$?
+  if [ "${status}" -eq 0 ]; then
+    return 0
+  fi
+  if [ "${status}" -eq 124 ]; then
+    _tailscale_warn "${label} timed out after ${timeout_seconds}s; ${outcome}"
+  else
+    _tailscale_warn "${label} failed (exit ${status}); ${outcome}"
+  fi
+  return "${status}"
+}
+
 _tailscale_persist_auth_key() {
   local key="$1" tmp="${TAILSCALE_AUTH_KEY_FILE}.tmp"
 
@@ -108,32 +128,31 @@ _tailscale_backend_state() {
 # used. The call runs as `dev` with a bounded timeout and a failure is only a
 # warning, never a reason to stop T3 Code.
 _tailscale_clear_stale_serve_route() {
-  local status=0
-
-  if startup_tailscale_serve_enabled; then
+  if startup_tailscale_serve_effective; then
     return 0
   fi
 
-  bashio::log.info "Clearing stale Tailscale HTTPS root route"
-  startup_run_as_dev timeout "${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS}" \
-    tailscale serve --https=443 --set-path=/ off </dev/null || status=$?
-
-  if [ "${status}" -eq 0 ]; then
-    bashio::log.info "Tailscale HTTPS root route cleared"
-    return 0
-  fi
-  if [ "${status}" -eq 124 ]; then
-    _tailscale_warn "Tailscale HTTPS route cleanup timed out after ${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS}s; continuing"
-  else
-    _tailscale_warn "Tailscale HTTPS route cleanup failed (exit ${status}); continuing"
+  bashio::log.debug "Clearing stale Tailscale HTTPS root route"
+  if _tailscale_run_bounded \
+    "${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS}" \
+    "Tailscale HTTPS route cleanup" "continuing" \
+    tailscale serve --https=443 --set-path=/ off; then
+    bashio::log.debug "Tailscale HTTPS root route cleared"
   fi
   return 0
+}
+
+# Attempt the stale-route cleanup in the background so a configured start that
+# never reaches `tailscale up` still makes the best-effort attempt without
+# delaying T3 Code.
+_tailscale_spawn_serve_cleanup() {
+  ( _tailscale_clear_stale_serve_route ) </dev/null &
 }
 
 # Background worker: bring the node up with a bounded timeout and log the
 # outcome. Runs after tailscale_start returned, so T3 Code is never delayed.
 _tailscale_up() {
-  local hostname="$1" status=0 backend_state=""
+  local hostname="$1" backend_state=""
   local -a up_args=(up --ssh "--hostname=${hostname}" --accept-dns=false)
 
   if startup_tailscale_force_reauth_enabled; then
@@ -160,14 +179,11 @@ _tailscale_up() {
   fi
 
   bashio::log.info "Bringing Tailscale up (hostname ${hostname}, Tailscale SSH enabled)"
-  startup_run_as_dev timeout "${TAILSCALE_UP_TIMEOUT_SECONDS}" tailscale "${up_args[@]}" </dev/null || status=$?
-
-  if [ "${status}" -eq 0 ]; then
+  if _tailscale_run_bounded \
+    "${TAILSCALE_UP_TIMEOUT_SECONDS}" \
+    "Tailscale up" "continuing without Tailscale" \
+    tailscale "${up_args[@]}"; then
     bashio::log.info "Tailscale up: hostname ${hostname}, Tailscale SSH enabled"
-  elif [ "${status}" -eq 124 ]; then
-    _tailscale_warn "Tailscale up timed out after ${TAILSCALE_UP_TIMEOUT_SECONDS}s; continuing without Tailscale"
-  else
-    _tailscale_warn "Tailscale up failed (exit ${status}); continuing without Tailscale"
   fi
 
   # Best-effort, after the bring-up attempt so it never delays `tailscale up`,
@@ -178,12 +194,14 @@ _tailscale_up() {
 
 # Background worker for a slow daemon: keep polling for its socket while the
 # daemon stays alive, then run the normal bring-up. The daemon monitor owns
-# the exit warning, so this worker returns silently if the daemon exits first.
+# the exit warning, so this worker returns silently if the daemon exits first,
+# still attempting the stale-route cleanup before it goes.
 _tailscale_wait_and_up() {
   local pid="$1" hostname="$2" socket_status=0
 
   _tailscale_wait_for_socket "${pid}" none || socket_status=$?
   if [ "${socket_status}" -ne 0 ]; then
+    _tailscale_clear_stale_serve_route
     return 0
   fi
   _tailscale_up "${hostname}"
@@ -206,6 +224,7 @@ tailscale_start() {
 
   if ! _tailscale_prepare; then
     _tailscale_warn "Tailscale setup failed: cannot prepare state directories or auth key; continuing without Tailscale"
+    _tailscale_spawn_serve_cleanup
     return 0
   fi
 
@@ -221,6 +240,7 @@ tailscale_start() {
   _tailscale_wait_for_socket "${daemon_pid}" || socket_status=$?
   if [ "${socket_status}" -eq 1 ]; then
     _tailscale_warn "Tailscale daemon exited before opening ${TAILSCALE_SOCKET}; continuing without Tailscale"
+    _tailscale_spawn_serve_cleanup
     return 0
   fi
 

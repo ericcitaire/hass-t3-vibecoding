@@ -139,7 +139,7 @@ reset_tailscale_test() {
   stop_test_tailscaled
   rm -rf "${TAILSCALE_STATE_DIR}" "$(dirname "${TAILSCALE_SOCKET}")"
   rm -f "${TEST_TMP}/tailscaled.log" "${TEST_TMP}/tailscale.log" \
-    "${TEST_TMP}/t3.log" "${TEST_TMP}/log.info" \
+    "${TEST_TMP}/t3.log" "${TEST_TMP}/log.info" "${TEST_TMP}/log.debug" \
     "${TEST_TMP}/s6-setuidgid.log" "${TEST_TMP}/tailscale.stderr" \
     "${TEST_TMP}/tailscale.out"
   unset 'CONFIG_VALUES[tailscale_auth_key]' 'CONFIG_VALUES[tailscale_hostname]' \
@@ -161,7 +161,11 @@ reset_tailscale_test() {
   CONFIG_VALUES[t3_settings_json]=""
   CONFIG_VALUES[tailscale_hostname]=""
   TAILSCALE_SOCKET_WAIT_SECONDS=2
+  TAILSCALE_SOCKET_POLL_SECONDS=0.02
+  TAILSCALE_DAEMON_POLL_SECONDS=0.02
+  TAILSCALE_STATUS_TIMEOUT_SECONDS=5
   TAILSCALE_UP_TIMEOUT_SECONDS=5
+  TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS=5
 }
 
 # Run tailscale_start with its output captured in a file. Background workers
@@ -208,23 +212,26 @@ test_disabled_serve_clears_stale_https_root_route_as_dev() {
 
   run_tailscale_start
   wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
-  wait_for_log "${TEST_TMP}/log.info" "Tailscale HTTPS root route cleared"
+  wait_for_log "${TEST_TMP}/log.debug" "Tailscale HTTPS root route cleared"
 
   assert_eq "$(tailscale_serve_lines)" \
     "tailscale serve --https=443 --set-path=/ off"
   assert_contains "$(cat "${TEST_TMP}/s6-setuidgid.log")" \
     "s6-setuidgid dev timeout ${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS} tailscale serve --https=443 --set-path=/ off"
+  if grep -Eq 'Clearing stale Tailscale HTTPS root route|Tailscale HTTPS root route cleared' \
+    "${TEST_TMP}/log.info" 2>/dev/null; then
+    fail "routine cleanup logged at info level"
+  fi
 
   case "$(cat "${TEST_TMP}/tailscale.log")" in
     *"serve reset"*) fail "global Serve reset invoked" ;;
     *funnel*) fail "Funnel invoked" ;;
   esac
 
-  # T3 Code still starts without --tailscale-serve after the cleanup.
+  # T3 Code still starts unchanged, without --tailscale-serve, after cleanup.
   ( startup_exec_t3 ) >/dev/null 2>&1
-  case "$(cat "${TEST_TMP}/t3.log")" in
-    *"--tailscale-serve"*) fail "tailscale serve passed after disabling it" ;;
-  esac
+  assert_eq "$(cat "${TEST_TMP}/t3.log")" \
+    "t3 --mode web --host 0.0.0.0 --port ${T3_PORT} --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
   assert_no_secret_in_logs "${secret}"
   stop_test_tailscaled
 }
@@ -240,9 +247,12 @@ test_enabled_serve_leaves_the_route_to_t3() {
   wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
 
   assert_eq "$(tailscale_serve_lines)" ""
-  case "$(cat "${TEST_TMP}/log.info")" in
-    *"Clearing stale Tailscale HTTPS root route"*) fail "cleanup ran while serve is effective" ;;
-  esac
+  for log_file in "${TEST_TMP}/log.info" "${TEST_TMP}/log.debug"; do
+    if [ -f "${log_file}" ] && \
+      grep -Fq "Clearing stale Tailscale HTTPS root route" "${log_file}"; then
+      fail "cleanup ran while serve is effective"
+    fi
+  done
 
   ( startup_exec_t3 ) >/dev/null 2>&1
   assert_contains "$(cat "${TEST_TMP}/t3.log")" "--tailscale-serve"
@@ -264,11 +274,8 @@ test_serve_without_auth_key_invokes_no_tailscale_cli() {
   assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale disabled"
 
   ( startup_exec_t3 ) >/dev/null 2>&1
-  local invocation
-  invocation="$(cat "${TEST_TMP}/t3.log")"
-  case "${invocation}" in
-    *"--tailscale-serve"*) fail "tailscale serve passed without an auth key" ;;
-  esac
+  assert_eq "$(cat "${TEST_TMP}/t3.log")" \
+    "t3 --mode web --host 0.0.0.0 --port ${T3_PORT} --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
   assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale HTTPS ignored"
 }
 
@@ -485,6 +492,31 @@ test_force_reauth_alone_does_not_start_tailscale() {
   assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale disabled"
 }
 
+test_daemon_exit_before_socket_still_attempts_serve_cleanup() {
+  reset_tailscale_test
+  local secret="tskey-auth-DAEMON-EXIT-CLEANUP"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  CONFIG_VALUES[tailscale_serve]="false"
+  export STUB_TAILSCALED_NO_SOCKET=1
+  export STUB_TAILSCALED_EXIT=1
+  export STUB_TAILSCALE_SERVE_EXIT=1
+  startup_load_options
+
+  local start="${SECONDS}"
+  run_tailscale_start
+  [ $((SECONDS - start)) -lt 3 ] || fail "tailscale_start blocked on the daemon failure cleanup"
+
+  ( startup_exec_t3 ) >/dev/null 2>&1
+  assert_eq "$(cat "${TEST_TMP}/t3.log")" \
+    "t3 --mode web --host 0.0.0.0 --port ${T3_PORT} --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
+
+  wait_for_log "${TEST_TMP}/tailscale.out" "Tailscale daemon exited before opening"
+  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale serve --https=443 --set-path=/ off"
+  wait_for_log "${TEST_TMP}/tailscale.out" "Tailscale HTTPS route cleanup failed (exit 1)"
+  assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
+}
+
 test_daemon_failure_warns_and_t3_still_starts() {
   reset_tailscale_test
   local secret="tskey-auth-FAIL"
@@ -497,7 +529,11 @@ test_daemon_failure_warns_and_t3_still_starts() {
 
   wait_for_log "${TEST_TMP}/tailscale.out" "Tailscale daemon exited before opening"
   assert_contains "$(cat "${TEST_TMP}/tailscale.out")" "continuing without Tailscale"
-  assert_no_file "${TEST_TMP}/tailscale.log"
+  # No `tailscale status` or `up` runs without a daemon, but the configured
+  # stale-route cleanup is still attempted in the background.
+  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale serve --https=443 --set-path=/ off"
+  assert_eq "$(cat "${TEST_TMP}/tailscale.log")" \
+    "tailscale serve --https=443 --set-path=/ off"
 
   ( startup_exec_t3 ) >/dev/null 2>&1
   assert_contains "$(cat "${TEST_TMP}/t3.log")" "t3 --mode web"
@@ -637,6 +673,7 @@ run_test test_status_probe_failure_falls_back_to_auth_key
 run_test test_force_reauth_reauthenticates_with_configured_key
 run_test test_force_reauth_on_fresh_state_passes_force_reauth
 run_test test_force_reauth_alone_does_not_start_tailscale
+run_test test_daemon_exit_before_socket_still_attempts_serve_cleanup
 run_test test_daemon_failure_warns_and_t3_still_starts
 run_test test_up_failure_warns_and_t3_still_starts
 run_test test_up_timeout_warns_and_continues

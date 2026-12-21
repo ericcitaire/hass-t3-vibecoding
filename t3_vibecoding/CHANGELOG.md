@@ -9,16 +9,13 @@
   `--tailscale-serve` flag when a Tailscale auth key is configured. It adds no
   port, package or privilege and never enables Funnel; malformed values fail
   closed, and the option is ignored with a log message when no auth key is set.
-
-### Fixed
-
-- Clear the stale root Tailscale HTTPS `443` Serve route when
-  `tailscale_serve` is disabled and a Tailscale auth key is configured. The
-  add-on runs `tailscale serve --https=443 --set-path=/ off` as `dev` with a
-  bounded timeout, preserves unrelated Serve routes instead of resetting
-  Serve, logs a warning on failure or timeout, and never blocks T3 Code
-  startup. With no auth key configured, no Tailscale CLI command runs and no
-  Tailscale state is created.
+  When the option is disabled, absent, null, malformed or ineffective, the
+  add-on makes a best-effort background cleanup call as `dev` with a bounded
+  timeout, `tailscale serve --https=443 --set-path=/ off`, to clear a stale
+  root HTTPS `443` Serve route; it preserves unrelated Serve routes instead of
+  resetting Serve, logs a warning on failure or timeout, and never blocks T3
+  Code startup. With no auth key configured, no Tailscale CLI command runs and
+  no Tailscale state is created.
 
 ## 0.23.0
 

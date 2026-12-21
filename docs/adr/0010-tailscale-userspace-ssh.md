@@ -1,6 +1,6 @@
 # Run userspace Tailscale with Tailscale SSH and HTTPS Serve for T3 Code
 
-Status: accepted
+Status: accepted; amended in place for Tailscale HTTPS Serve
 
 T3 Code's **Open in VS Code** action needs to find a Tailscale node and an SSH
 route inside the add-on container before it can build a VS Code Remote-SSH deep
@@ -69,10 +69,10 @@ Tailscale HTTPS is a second, independent use of the same userspace node:
   timeout: `tailscale serve --https=443 --set-path=/ off`. Only the root HTTPS
   `443` route is cleared. A global `tailscale serve reset` is never used because
   it would remove unrelated Serve routes. Cleanup runs in the background after
-  the bring-up attempt, so it never blocks T3 Code startup; a failure or timeout
-  is a warning and T3 Code still starts without `--tailscale-serve`. With no
-  auth key configured, the add-on does not invoke the Tailscale CLI and creates
-  no Tailscale state.
+  the bring-up attempt, or as soon as the daemon fails to start, so it never
+  blocks T3 Code startup; a failure or timeout is a warning and T3 Code still
+  starts without `--tailscale-serve`. With no auth key configured, the add-on
+  does not invoke the Tailscale CLI and creates no Tailscale state.
 - Tailscale Funnel is never enabled and no Funnel flag is passed: the endpoint
   is reachable only from the tailnet. The feature adds no published container
   port (the only port remains `4096/tcp`), no package, no T3 Code version bump
