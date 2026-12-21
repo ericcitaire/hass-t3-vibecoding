@@ -4,13 +4,19 @@
 DEV_UID=1000
 DEV_GID=1000
 DEV_USER="dev"
-HOME_DIR="/data/home"
-T3_HOME="/data/t3code"
+HOME_DIR="${HOME_DIR:-/data/home}"
+T3_HOME="${T3_HOME:-/data/t3code}"
 T3_PORT=4096
 T3_LAN_HOST="0.0.0.0"
 T3_LOOPBACK_HOST="127.0.0.1"
 VERSIONS_FILE="${VERSIONS_FILE:-/etc/t3-vibecoding/versions.json}"
 STARTUP_PATH="${STARTUP_PATH:-/usr/local/bin:/usr/bin:/usr/sbin:/bin:${HOME_DIR}/.opencode/bin}"
+
+STARTUP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+source "${STARTUP_LIB_DIR}/credentials.sh"
+# shellcheck source=/dev/null
+source "${STARTUP_LIB_DIR}/tailscale.sh"
 
 declare -A STARTUP_OPTIONS=()
 declare -a STARTUP_EXTRA_ENV=()
@@ -259,4 +265,17 @@ startup_exec_t3() {
       --auto-bootstrap-project-from-cwd \
       "${tailscale_serve_args[@]}" \
       "${STARTUP_OPTIONS[workspace]}"
+}
+
+# Single startup entry point: owns the complete boot order and ends by exec'ing
+# T3 Code.
+startup_boot() {
+  startup_load_options
+  startup_prepare_home
+  startup_start_watchdog_probe
+  credentials_env
+  startup_log_versions
+  credentials_apply
+  tailscale_start
+  startup_exec_t3
 }
