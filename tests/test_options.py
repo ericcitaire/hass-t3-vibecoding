@@ -29,6 +29,11 @@ class OptionsTest(unittest.TestCase):
         self.assertIs(config["options"]["tailscale_force_reauth"], False)
         self.assertEqual(config["schema"]["tailscale_force_reauth"], "bool")
 
+    def test_tailscale_serve_defaults_to_disabled(self):
+        config = yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))
+        self.assertIs(config["options"]["tailscale_serve"], False)
+        self.assertEqual(config["schema"]["tailscale_serve"], "bool")
+
     def test_option_truth_check_passes(self):
         completed = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "verify-options.py")],

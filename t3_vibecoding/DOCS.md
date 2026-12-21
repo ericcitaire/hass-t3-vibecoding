@@ -65,6 +65,7 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
 | `tailscale_auth_key` | *(empty)* | Optional masked Tailscale auth key. When set, the add-on runs a userspace Tailscale node with Tailscale SSH; prefer a one-off key. |
 | `tailscale_hostname` | *(empty)* | Tailscale node hostname; defaults to `t3-vibecoding` when empty. |
 | `tailscale_force_reauth` | `false` | Temporary recovery switch: re-authenticate the Tailscale node with `tailscale_auth_key` on the next start, even when persisted state exists. Turn it back off once the node is up. |
+| `tailscale_serve` | `false` | Serve T3 Code over Tailscale HTTPS at the node's MagicDNS name (`https://<hostname>.<tailnet>.ts.net/`) when `tailscale_auth_key` is set. Requires MagicDNS and HTTPS Certificates in the Tailscale admin console; ignored with no auth key. |
 
 The **container port** is fixed: `4096` for T3 Code. To change the **host**
 port, use the add-on network settings in Home Assistant; `webui` and the
@@ -248,6 +249,66 @@ re-authenticates on every start: a one-off key is consumed by the first of those
 starts, so the next restart fails to re-authenticate and the node drops out of
 the tailnet again. The key itself is never printed: it reaches `tailscale` as
 `--auth-key=file:/data/tailscale/auth-key`, a `0600` file owned by `dev`.
+
+### Tailscale HTTPS for T3 Code
+
+`tailscale_serve` (default `false`) serves T3 Code over Tailscale HTTPS at the
+node's MagicDNS URL (`https://<hostname>.<tailnet>.ts.net/`), using T3 Code's
+native Tailscale Serve support. When the option is `true` **and**
+`tailscale_auth_key` is configured, the add-on starts T3 Code with
+`--tailscale-serve`: T3 Code asks the local userspace Tailscale daemon for
+HTTPS capability, publishes its local port on HTTPS port `443` of the node's
+MagicDNS name, and repairs its route on restart. When `tailscale_auth_key` is
+empty the option is ignored and logged, and Tailscale does not start. A missing
+or null value means `false`; a malformed value fails closed to `false` with a
+warning.
+
+The feature uses T3 Code's default HTTPS port `443` (there is no port option),
+adds no published container port, no new package and no extra privilege, and
+never enables Tailscale Funnel: the endpoint is reachable only from your
+tailnet. T3 Code's local HTTP bind is unchanged, so Tailscale HTTPS works with
+both `lan_access: true` (`0.0.0.0`) and `lan_access: false` (`127.0.0.1`); T3's
+Serve integration maps the wildcard listener to loopback for its local
+upstream.
+
+#### Setup
+
+1. In the Tailscale admin console, enable **MagicDNS** and **HTTPS
+   Certificates** for your tailnet. Both are prerequisites; T3 Code logs a
+   clear certificate error when HTTPS certificates are unavailable.
+2. Configure `tailscale_auth_key` (and optionally `tailscale_hostname`), then
+   enable `tailscale_serve` and restart the add-on.
+3. On the client device (phone or laptop), install Tailscale and connect it to
+   the same tailnet.
+4. Open the node's MagicDNS HTTPS URL, for example
+   `https://t3-vibecoding.<tailnet>.ts.net/`. With restrictive tailnet ACLs,
+   allow TCP port `443` to the add-on node.
+5. The first certificate can take a moment to be issued; a short initial delay
+   or retry is expected.
+
+Enabling Tailscale HTTPS publishes the node's MagicDNS hostname in public
+Certificate Transparency logs. If the hostname is sensitive, choose a neutral
+`tailscale_hostname` before enabling the option.
+
+T3 Connect remains available and unchanged, and both paths can be enabled
+together. Tailscale HTTPS does not replace T3 Connect's notification path:
+phone notifications still require T3 Connect.
+
+#### Logs and troubleshooting
+
+- `Tailscale HTTPS enabled` — T3 Code was launched with `--tailscale-serve`.
+- `Tailscale HTTPS disabled` — the option is off (or was malformed and failed
+  closed); T3 Code starts without `--tailscale-serve`.
+- `Tailscale HTTPS ignored: no auth key configured` — the option is on but
+  `tailscale_auth_key` is empty; Tailscale is not started and T3 Code starts
+  without `--tailscale-serve`.
+- **Certificate error in the T3 Code log**: enable **HTTPS Certificates** (and
+  **MagicDNS**) in the Tailscale admin console, then restart the add-on.
+- **The HTTPS route does not appear or the URL does not load**: confirm the
+  add-on node is online in the admin console, the client device is connected
+  to the same tailnet, restrictive ACLs allow TCP `443` to the node, and the
+  add-on log shows no Tailscale bring-up warning. Wait briefly for the first
+  certificate issuance, then reload.
 
 ## Terminal and file editing
 

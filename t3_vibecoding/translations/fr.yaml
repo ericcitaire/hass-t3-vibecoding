@@ -35,5 +35,8 @@ configuration:
   tailscale_force_reauth:
     name: "Ré-authentification forcée Tailscale"
     description: "Interrupteur de dépannage temporaire : ré-authentifie le nœud Tailscale avec la clé d'authentification configurée au prochain démarrage, même si un état persistant existe. Désactivez-le une fois le nœud connecté."
+  tailscale_serve:
+    name: "HTTPS Tailscale pour T3 Code"
+    description: "Sert T3 Code en HTTPS via Tailscale à l'adresse MagicDNS du nœud lorsqu'une clé d'authentification Tailscale est configurée. Nécessite MagicDNS et les certificats HTTPS dans la console d'administration Tailscale ; ignoré si aucune clé d'authentification n'est configurée."
 network:
   "4096/TCP": "Interface web T3 Code"
