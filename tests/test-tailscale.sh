@@ -67,12 +67,7 @@ reset_tailscale_test() {
   CONFIG_VALUES[opencode_auth_json]=""
   CONFIG_VALUES[t3_settings_json]=""
   CONFIG_VALUES[tailscale_hostname]=""
-  export TAILSCALE_SOCKET_WAIT_SECONDS=2
-  export TAILSCALE_SOCKET_POLL_SECONDS=0.02
-  export TAILSCALE_DAEMON_POLL_SECONDS=0.02
-  export TAILSCALE_STATUS_TIMEOUT_SECONDS=5
-  export TAILSCALE_UP_TIMEOUT_SECONDS=5
-  export TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS=5
+  reset_tailscale_env
 }
 
 assert_no_secret_in_logs() {
@@ -546,3 +541,5 @@ run_test test_hanging_daemon_does_not_block_t3_launch
 run_test test_slow_daemon_socket_is_brought_up_in_background
 run_test test_hanging_up_does_not_block_t3_launch
 run_test test_daemon_exit_after_up_is_logged
+
+finish_tests

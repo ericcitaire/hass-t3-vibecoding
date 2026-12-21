@@ -13,15 +13,6 @@ last_tailscale_up() {
   grep '^tailscale up ' "${TEST_TMP}/tailscale.log" 2>/dev/null | tail -n 1 || true
 }
 
-cleanup_between_boots() {
-  cleanup_boot_processes
-  rm -f "${TEST_TMP}/t3.log" "${TEST_TMP}/git.log" "${TEST_TMP}/gh.log" \
-    "${TEST_TMP}/socat.log" "${TEST_TMP}/tailscaled.log" \
-    "${TEST_TMP}/tailscale.log" "${TEST_TMP}/log.info" \
-    "${TEST_TMP}/log.debug" "${TEST_TMP}/events.log" \
-    "${TEST_TMP}/env."*
-}
-
 test_boot_applies_configured_values() {
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
   CONFIG_VALUES[lan_access]="false"
@@ -61,7 +52,7 @@ test_boot_applies_configured_values() {
 test_tailscale_force_reauth_defaults_off_and_fails_closed() {
   local value up
   for value in "__unset__" "" "null" "false" "yes-please" "true"; do
-    cleanup_between_boots
+    reset_test_state
     CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
     CONFIG_VALUES[lan_access]="true"
     CONFIG_VALUES[tailscale_auth_key]="tskey-auth-test"
@@ -95,7 +86,7 @@ test_tailscale_force_reauth_defaults_off_and_fails_closed() {
 test_tailscale_serve_adds_flag_only_when_enabled_and_configured() {
   local lan invocation
   for lan in true false; do
-    cleanup_between_boots
+    reset_test_state
     CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
     CONFIG_VALUES[lan_access]="${lan}"
     CONFIG_VALUES[tailscale_auth_key]="tskey-auth-test"
@@ -122,7 +113,7 @@ test_tailscale_serve_adds_flag_only_when_enabled_and_configured() {
 test_tailscale_serve_disabled_absent_null_or_malformed_keeps_launch() {
   local value invocation stderr
   for value in __unset__ "" "null" "false" "yes-please"; do
-    cleanup_between_boots
+    reset_test_state
     CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
     CONFIG_VALUES[lan_access]="true"
     CONFIG_VALUES[tailscale_auth_key]="tskey-auth-test"
@@ -232,7 +223,7 @@ test_log_versions_missing_stamp_warns_and_uses_unknown() {
 test_t3_host_follows_lan_access() {
   local value invocation expected
   for value in __unset__ "true" "false" "null" "unexpected"; do
-    cleanup_between_boots
+    reset_test_state
     CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
     if [ "${value}" = "__unset__" ]; then
       unset 'CONFIG_VALUES[lan_access]'
@@ -297,7 +288,7 @@ test_watchdog_probe_runs_only_when_lan_disabled() {
   run_boot
   assert_no_file "${TEST_TMP}/socat.log"
 
-  cleanup_between_boots
+  reset_test_state
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
   CONFIG_VALUES[lan_access]="false"
   run_boot

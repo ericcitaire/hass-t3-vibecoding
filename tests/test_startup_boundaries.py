@@ -21,6 +21,11 @@ TEST_FILES = [
     ROOT / "tests" / "test-credentials.sh",
     ROOT / "tests" / "test-tailscale.sh",
 ]
+SHELL_SUITES = [
+    ROOT / "tests" / "test-startup.sh",
+    ROOT / "tests" / "test-credentials.sh",
+    ROOT / "tests" / "test-tailscale.sh",
+]
 IMPLEMENTATION_FILES = {
     "credentials.sh": (ADDON / "lib" / "credentials.sh").read_text(encoding="utf-8"),
     "tailscale.sh": (ADDON / "lib" / "tailscale.sh").read_text(encoding="utf-8"),
@@ -55,6 +60,20 @@ class StartupModuleBoundaryTest(unittest.TestCase):
                     code,
                     f"{name} reads startup state directly via {token!r}",
                 )
+
+    def test_shell_suites_finish_with_finish_tests(self):
+        for path in SHELL_SUITES:
+            lines = [
+                line.strip()
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.lstrip().startswith("#")
+            ]
+            self.assertTrue(lines, f"{path.name} is empty")
+            self.assertEqual(
+                lines[-1],
+                "finish_tests",
+                f"{path.name} must end with finish_tests so failures fail the suite",
+            )
 
     def test_shell_tests_only_cross_the_startup_boot_interface(self):
         self.assertIn("startup_boot", shell_code(HELPERS_SH))

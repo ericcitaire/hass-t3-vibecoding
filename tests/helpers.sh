@@ -53,6 +53,22 @@ trap 'cleanup_boot_processes; rm -rf "${TEST_TMP}"' EXIT
 
 # --- PATH command stubs ----------------------------------------------------
 
+# Shared recorder sourced by command stubs: logs the raw argv, appends a
+# `stub:<name>` event for ordering assertions and snapshots the environment
+# the stub observed. The log file is named after the command.
+cat > "${TEST_TMP}/stub-lib.sh" <<EOF
+record_stub_invocation() {
+  local name="\$1"
+  shift
+  printf '%s %s\n' "\${name}" "\$*" >> "${TEST_TMP}/\${name}.log"
+  printf 'stub:%s %s\n' "\${name}" "\$*" >> "${TEST_TMP}/events.log"
+  {
+    printf '# %s %s\n' "\${name}" "\$*"
+    env
+  } >> "${TEST_TMP}/env.\${name}"
+}
+EOF
+
 cat > "${STUB_DIR}/s6-setuidgid" <<EOF
 #!/usr/bin/env bash
 printf 's6-setuidgid %s\n' "\$*" >> "${TEST_TMP}/s6-setuidgid.log"
@@ -62,23 +78,17 @@ EOF
 
 cat > "${STUB_DIR}/git" <<EOF
 #!/usr/bin/env bash
-printf 'git %s\n' "\$*" >> "${TEST_TMP}/git.log"
-printf 'stub:git %s\n' "\$*" >> "${TEST_TMP}/events.log"
-{
-  printf '# git %s\n' "\$*"
-  env
-} >> "${TEST_TMP}/env.git"
+# shellcheck source=/dev/null
+source "${TEST_TMP}/stub-lib.sh"
+record_stub_invocation git "\$@"
 EOF
 
 cat > "${STUB_DIR}/gh" <<EOF
 #!/usr/bin/env bash
 cat >/dev/null || true
-printf 'gh %s\n' "\$*" >> "${TEST_TMP}/gh.log"
-printf 'stub:gh %s\n' "\$*" >> "${TEST_TMP}/events.log"
-{
-  printf '# gh %s\n' "\$*"
-  env
-} >> "${TEST_TMP}/env.gh"
+# shellcheck source=/dev/null
+source "${TEST_TMP}/stub-lib.sh"
+record_stub_invocation gh "\$@"
 EOF
 
 cat > "${STUB_DIR}/opencode" <<'EOF'
@@ -88,12 +98,9 @@ EOF
 
 cat > "${STUB_DIR}/t3" <<EOF
 #!/usr/bin/env bash
-printf 't3 %s\n' "\$*" >> "${TEST_TMP}/t3.log"
-printf 'stub:t3 %s\n' "\$*" >> "${TEST_TMP}/events.log"
-{
-  printf '# t3 %s\n' "\$*"
-  env
-} >> "${TEST_TMP}/env.t3"
+# shellcheck source=/dev/null
+source "${TEST_TMP}/stub-lib.sh"
+record_stub_invocation t3 "\$@"
 if [ "\${1:-}" = "--version" ]; then printf '0.1.0\n'; fi
 EOF
 
@@ -110,12 +117,9 @@ EOF
 
 cat > "${STUB_DIR}/socat" <<EOF
 #!/usr/bin/env bash
-printf 'socat %s\n' "\$*" >> "${TEST_TMP}/socat.log"
-printf 'stub:socat %s\n' "\$*" >> "${TEST_TMP}/events.log"
-{
-  printf '# socat %s\n' "\$*"
-  env
-} >> "${TEST_TMP}/env.socat"
+# shellcheck source=/dev/null
+source "${TEST_TMP}/stub-lib.sh"
+record_stub_invocation socat "\$@"
 exit "\${STUB_SOCAT_EXIT:-0}"
 EOF
 
@@ -132,12 +136,9 @@ EOF
 # socket opened, so the daemon-exit monitor can be observed.
 cat > "${STUB_DIR}/tailscaled" <<EOF
 #!/usr/bin/env bash
-printf 'tailscaled %s\n' "\$*" >> "${TEST_TMP}/tailscaled.log"
-printf 'stub:tailscaled %s\n' "\$*" >> "${TEST_TMP}/events.log"
-{
-  printf '# tailscaled %s\n' "\$*"
-  env
-} >> "${TEST_TMP}/env.tailscaled"
+# shellcheck source=/dev/null
+source "${TEST_TMP}/stub-lib.sh"
+record_stub_invocation tailscaled "\$@"
 printf '%s\n' "\$\$" > "${TEST_TMP}/tailscaled.pid"
 socket=""
 state=""
@@ -172,12 +173,9 @@ EOF
 # BackendState, and simulates up success, failure or hang.
 cat > "${STUB_DIR}/tailscale" <<EOF
 #!/usr/bin/env bash
-printf 'tailscale %s\n' "\$*" >> "${TEST_TMP}/tailscale.log"
-printf 'stub:tailscale %s\n' "\$*" >> "${TEST_TMP}/events.log"
-{
-  printf '# tailscale %s\n' "\$*"
-  env
-} >> "${TEST_TMP}/env.tailscale"
+# shellcheck source=/dev/null
+source "${TEST_TMP}/stub-lib.sh"
+record_stub_invocation tailscale "\$@"
 if [ "\${1:-}" = "status" ] && [ "\${2:-}" = "--json" ]; then
   if [ "\${STUB_TAILSCALE_STATUS_EXIT:-0}" != "0" ]; then
     exit "\${STUB_TAILSCALE_STATUS_EXIT}"
@@ -257,12 +255,10 @@ chmod +x "${TEST_TMP}/boot.sh"
 
 # --- Test paths and boot harness ------------------------------------------
 
-reset_test_paths() {
-  export PATH="${STUB_DIR}:${PATH}"
-  export HOME_DIR="${TEST_TMP}/home"
-  export T3_HOME="${TEST_TMP}/t3code"
-  export VERSIONS_FILE="${TEST_TMP}/versions.json"
-  export STARTUP_PATH="${STUB_DIR}:/usr/bin:/bin"
+# Point persistent Tailscale state, key and socket paths at the test temp dir
+# and keep waits short so the suites never sleep for long or touch /data or
+# /var/run.
+reset_tailscale_env() {
   export TAILSCALE_STATE_DIR="${TEST_TMP}/data/tailscale"
   export TAILSCALE_STATE_FILE="${TAILSCALE_STATE_DIR}/tailscaled.state"
   export TAILSCALE_AUTH_KEY_FILE="${TAILSCALE_STATE_DIR}/auth-key"
@@ -275,6 +271,15 @@ reset_test_paths() {
   export TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS=5
 }
 
+reset_test_paths() {
+  export PATH="${STUB_DIR}:${PATH}"
+  export HOME_DIR="${TEST_TMP}/home"
+  export T3_HOME="${TEST_TMP}/t3code"
+  export VERSIONS_FILE="${TEST_TMP}/versions.json"
+  export STARTUP_PATH="${STUB_DIR}:/usr/bin:/bin"
+  reset_tailscale_env
+}
+
 reset_test_state() {
   local var
   local -a stub_vars=()
@@ -283,22 +288,14 @@ reset_test_state() {
   rm -rf "${HOME_DIR}" "${T3_HOME}" "${TEST_TMP}/workspace" \
     "${TEST_TMP}/data" "${TEST_TMP}/run" "${TEST_TMP}"/config.*
   rm -f "${TEST_TMP}"/*.log "${TEST_TMP}"/*.out "${TEST_TMP}"/env.* \
+    "${TEST_TMP}/log.info" "${TEST_TMP}/log.debug" \
     "${TEST_TMP}/versions.json" "${TEST_TMP}/boot.pgid"
   mapfile -t stub_vars < <(compgen -v STUB_)
   for var in "${stub_vars[@]}"; do
     unset "${var}"
   done
   CONFIG_VALUES=()
-  export TAILSCALE_STATE_DIR="${TEST_TMP}/data/tailscale"
-  export TAILSCALE_STATE_FILE="${TAILSCALE_STATE_DIR}/tailscaled.state"
-  export TAILSCALE_AUTH_KEY_FILE="${TAILSCALE_STATE_DIR}/auth-key"
-  export TAILSCALE_SOCKET="${TEST_TMP}/run/tailscale/tailscaled.sock"
-  export TAILSCALE_SOCKET_WAIT_SECONDS=2
-  export TAILSCALE_SOCKET_POLL_SECONDS=0.02
-  export TAILSCALE_DAEMON_POLL_SECONDS=0.02
-  export TAILSCALE_STATUS_TIMEOUT_SECONDS=5
-  export TAILSCALE_UP_TIMEOUT_SECONDS=5
-  export TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS=5
+  reset_tailscale_env
   : > "${TEST_TMP}/boot.pgids"
   rm -f "${TEST_TMP}/boot.pgid"
   printf '%s' '{"opencode":"1.2.3","t3":"4.5.6","claude":"7.8.9","codex":"0.4.5","copilot":"6.7.8","tailscale":"9.8.7","addon":"0.0.0"}' \
