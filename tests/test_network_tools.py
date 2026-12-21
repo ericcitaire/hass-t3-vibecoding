@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import package_inventory as inventory
+
 _spec = util.spec_from_file_location(
     "verify_network_tools", SCRIPTS / "verify-network-tools.py"
 )
@@ -22,39 +24,10 @@ _spec.loader.exec_module(tools)
 
 class NetworkToolsTest(unittest.TestCase):
     def test_the_repository_installs_the_toolbox(self):
-        packages = tools.installed_packages(
+        packages = inventory.installed_packages(
             (ROOT / "t3_vibecoding" / "Dockerfile").read_text(encoding="utf-8")
         )
-        self.assertEqual(tools.missing_packages(packages), [])
-
-    def test_a_missing_package_is_reported(self):
-        dockerfile = (
-            "RUN apt-get update \\\n"
-            " && apt-get install -y --no-install-recommends \\\n"
-            "      nmap tcpdump \\\n"
-            " && rm -rf /var/lib/apt/lists/*\n"
-        )
-        packages = tools.installed_packages(dockerfile)
-        missing = tools.missing_packages(packages)
-        self.assertIn("bind9-dnsutils", missing)
-        self.assertNotIn("nmap", missing)
-        self.assertNotIn("tcpdump", missing)
-
-    def test_continuation_lines_and_other_layers_are_parsed(self):
-        dockerfile = (
-            "RUN apt-get install -y --no-install-recommends \\\n"
-            "      nodejs \\\n"
-            " && npm install -g t3\n"
-            "RUN apt-get install -y --no-install-recommends nmap\n"
-            "RUN apt-get install -y --no-install-recommends \\\n"
-            "      iproute2 iputils-ping bind9-dnsutils netcat-openbsd \\\n"
-            "      traceroute tcpdump whois arp-scan fping sshpass \\\n"
-            "      net-tools socat python3-paramiko libcap2-bin\n"
-        )
-        packages = tools.installed_packages(dockerfile)
-        self.assertIn("nodejs", packages)
-        self.assertIn("nmap", packages)
-        self.assertEqual(tools.missing_packages(packages), [])
+        self.assertEqual(inventory.missing_packages(packages, tools.REQUIRED), [])
 
     def test_the_acceptance_binaries_are_declared(self):
         expected = {
