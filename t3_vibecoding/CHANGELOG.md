@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.24.0
+
 ### Added
 
 - Add a `tailscale_serve` option (default `false`) to serve T3 Code over
