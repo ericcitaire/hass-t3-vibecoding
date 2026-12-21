@@ -60,6 +60,87 @@ test_tailscale_force_reauth_defaults_off_and_fails_closed() {
   unset 'CONFIG_VALUES[tailscale_force_reauth]'
 }
 
+test_tailscale_serve_adds_flag_only_when_enabled_and_configured() {
+  local invocation lan
+  for lan in true false; do
+    CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+    CONFIG_VALUES[lan_access]="${lan}"
+    CONFIG_VALUES[tailscale_auth_key]="tskey-auth-test"
+    CONFIG_VALUES[tailscale_serve]="true"
+    rm -f "${TEST_TMP}/t3.log" "${TEST_TMP}/log.info"
+
+    startup_load_options
+    ( startup_exec_t3 ) >/dev/null 2>&1
+
+    invocation="$(cat "${TEST_TMP}/t3.log")"
+    assert_contains "${invocation}" "--tailscale-serve"
+    if [ "${lan}" = "true" ]; then
+      assert_contains "${invocation}" "--host 0.0.0.0"
+    else
+      assert_contains "${invocation}" "--host 127.0.0.1"
+    fi
+    assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale HTTPS enabled"
+
+    case "${invocation}" in
+      *"--tailscale-serve-port"*) fail "tailscale serve port option was passed" ;;
+      *"--tunnel"* | *funnel*) fail "Funnel flag was passed to t3" ;;
+    esac
+  done
+  unset 'CONFIG_VALUES[tailscale_serve]' 'CONFIG_VALUES[tailscale_auth_key]'
+}
+
+test_tailscale_serve_disabled_absent_null_or_malformed_keeps_launch() {
+  local invocation value stderr
+  for value in __unset__ "" "null" "false" "yes-please"; do
+    CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+    CONFIG_VALUES[lan_access]="true"
+    CONFIG_VALUES[tailscale_auth_key]="tskey-auth-test"
+    if [ "${value}" = "__unset__" ]; then
+      unset 'CONFIG_VALUES[tailscale_serve]'
+    else
+      CONFIG_VALUES[tailscale_serve]="${value}"
+    fi
+    rm -f "${TEST_TMP}/t3.log" "${TEST_TMP}/log.info" "${TEST_TMP}/warn.log"
+
+    startup_load_options 2>"${TEST_TMP}/warn.log"
+    ( startup_exec_t3 ) >/dev/null 2>&1
+
+    invocation="$(cat "${TEST_TMP}/t3.log")"
+    assert_eq "${invocation}" \
+      "t3 --mode web --host 0.0.0.0 --port ${T3_PORT} --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
+    assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale HTTPS disabled"
+    stderr="$(cat "${TEST_TMP}/warn.log")"
+    if [ "${value}" = "yes-please" ]; then
+      assert_contains "${stderr}" "Invalid tailscale_serve value 'yes-please'"
+      assert_contains "${stderr}" "Tailscale HTTPS"
+    else
+      assert_eq "${stderr}" ""
+    fi
+  done
+  unset 'CONFIG_VALUES[tailscale_serve]' 'CONFIG_VALUES[tailscale_auth_key]'
+}
+
+test_tailscale_serve_true_without_auth_key_is_ignored() {
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
+  CONFIG_VALUES[tailscale_serve]="true"
+  unset 'CONFIG_VALUES[tailscale_auth_key]'
+  rm -f "${TEST_TMP}/t3.log" "${TEST_TMP}/log.info"
+
+  startup_load_options
+  ( startup_exec_t3 ) >/dev/null 2>&1
+
+  local invocation
+  invocation="$(cat "${TEST_TMP}/t3.log")"
+  assert_eq "${invocation}" \
+    "t3 --mode web --host 0.0.0.0 --port ${T3_PORT} --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
+  local log
+  log="$(cat "${TEST_TMP}/log.info")"
+  assert_contains "${log}" "Tailscale HTTPS ignored"
+  assert_contains "${log}" "no auth key"
+  unset 'CONFIG_VALUES[tailscale_serve]'
+}
+
 test_prepare_home() {
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
   CONFIG_VALUES[git_name]="Dev"
@@ -202,6 +283,9 @@ test_watchdog_probe_logs_when_socat_exits() {
 
 run_test test_load_options
 run_test test_tailscale_force_reauth_defaults_off_and_fails_closed
+run_test test_tailscale_serve_adds_flag_only_when_enabled_and_configured
+run_test test_tailscale_serve_disabled_absent_null_or_malformed_keeps_launch
+run_test test_tailscale_serve_true_without_auth_key_is_ignored
 run_test test_prepare_home
 run_test test_run_as_dev
 run_test test_log_versions_from_build_stamp

@@ -65,6 +65,7 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
 | `tailscale_auth_key` | *(empty)* | Optional masked Tailscale auth key. When set, the add-on runs a userspace Tailscale node with Tailscale SSH; prefer a one-off key. |
 | `tailscale_hostname` | *(empty)* | Tailscale node hostname; defaults to `t3-vibecoding` when empty. |
 | `tailscale_force_reauth` | `false` | Temporary recovery switch: re-authenticate the Tailscale node with `tailscale_auth_key` on the next start, even when persisted state exists. Turn it back off once the node is up. |
+| `tailscale_serve` | `false` | Serve T3 Code over Tailscale HTTPS at the node's MagicDNS name (`https://<hostname>.<tailnet>.ts.net/`) when `tailscale_auth_key` is set. Requires MagicDNS and HTTPS Certificates in the Tailscale admin console; ignored with no auth key. Disabling it clears the stale root HTTPS `443` Serve route. |
 
 The **container port** is fixed: `4096` for T3 Code. To change the **host**
 port, use the add-on network settings in Home Assistant; `webui` and the
@@ -248,6 +249,108 @@ re-authenticates on every start: a one-off key is consumed by the first of those
 starts, so the next restart fails to re-authenticate and the node drops out of
 the tailnet again. The key itself is never printed: it reaches `tailscale` as
 `--auth-key=file:/data/tailscale/auth-key`, a `0600` file owned by `dev`.
+
+### Tailscale HTTPS for T3 Code
+
+`tailscale_serve` (default `false`) serves T3 Code over Tailscale HTTPS at the
+node's MagicDNS URL (`https://<hostname>.<tailnet>.ts.net/`), using T3 Code's
+native Tailscale Serve support. When the option is `true` **and**
+`tailscale_auth_key` is configured, the add-on starts T3 Code with
+`--tailscale-serve`: T3 Code asks the local userspace Tailscale daemon for
+HTTPS capability, publishes its local port on HTTPS port `443` of the node's
+MagicDNS name, and repairs its route on restart. When `tailscale_auth_key` is
+empty the option is ignored and logged, and Tailscale does not start. A missing
+or null value means `false`; a malformed value fails closed to `false` with a
+warning.
+
+The feature uses T3 Code's default HTTPS port `443` (there is no port option),
+adds no published container port, no new package and no extra privilege, and
+never enables Tailscale Funnel: the endpoint is reachable only from your
+tailnet. T3 Code's local HTTP bind is unchanged, so Tailscale HTTPS works with
+both `lan_access: true` (`0.0.0.0`) and `lan_access: false` (`127.0.0.1`); T3's
+Serve integration maps the wildcard listener to loopback for its local
+upstream.
+
+#### Disabling Tailscale HTTPS and stale routes
+
+Turning `tailscale_serve` off does not rely on T3 Code to remove the route it
+published earlier. When a Tailscale auth key is configured and the option is
+not effective (disabled, absent, `null` or malformed), the add-on makes a
+best-effort cleanup call as `dev` with a bounded timeout:
+
+```sh
+tailscale serve --https=443 --set-path=/ off
+```
+
+Only the root HTTPS `443` route is cleared; other Serve routes on the node are
+preserved. The add-on never runs `tailscale serve reset`, because that would
+remove every Serve route. Cleanup runs in the background after the Tailscale
+bring-up attempt, or as soon as the daemon fails to start, so it never blocks
+T3 Code startup, and T3 Code is launched without `--tailscale-serve`. If the
+call fails or times out, the add-on logs a warning and T3 Code starts normally.
+With no auth key configured, the add-on does not invoke the Tailscale CLI and
+creates no Tailscale state, so there is no route to clear.
+
+#### Setup
+
+1. In the Tailscale admin console, enable **MagicDNS** and **HTTPS
+   Certificates** for your tailnet. Both are prerequisites; T3 Code logs a
+   clear certificate error when HTTPS certificates are unavailable.
+2. Configure `tailscale_auth_key` (and optionally `tailscale_hostname`), then
+   enable `tailscale_serve` and restart the add-on.
+3. On the client device (phone or laptop), install Tailscale and connect it to
+   the same tailnet.
+4. Open the node's MagicDNS HTTPS URL, for example
+   `https://t3-vibecoding.<tailnet>.ts.net/`. With restrictive tailnet ACLs,
+   allow TCP port `443` to the add-on node.
+5. The first certificate can take a moment to be issued; a short initial delay
+   or retry is expected.
+
+Enabling Tailscale HTTPS publishes the node's MagicDNS hostname in public
+Certificate Transparency logs. If the hostname is sensitive, choose a neutral
+`tailscale_hostname` before enabling the option.
+
+T3 Connect remains available and unchanged, and both paths can be enabled
+together. Tailscale HTTPS does not replace T3 Connect's notification path:
+phone notifications still require T3 Connect.
+
+#### Logs and troubleshooting
+
+- `Tailscale HTTPS enabled` — T3 Code was launched with `--tailscale-serve`.
+- `Tailscale HTTPS disabled` — the option is off (or was malformed and failed
+  closed); T3 Code starts without `--tailscale-serve`.
+- `Tailscale HTTPS ignored: no auth key configured` — the option is on but
+  `tailscale_auth_key` is empty; Tailscale is not started and T3 Code starts
+  without `--tailscale-serve`.
+- `Clearing stale Tailscale HTTPS root route` and `Tailscale HTTPS root route
+  cleared` — debug-level messages logged only when debug logging is enabled;
+  routine cleanup is not logged at info level on every start.
+- `Tailscale HTTPS route cleanup failed (exit N)` or `Tailscale HTTPS route
+  cleanup timed out after Ns` — cleanup did not complete. This is a warning:
+  T3 Code still starts without `--tailscale-serve`. The persisted route may
+  remain until a later start with Tailscale available clears it.
+- **Certificate error in the T3 Code log**: enable **HTTPS Certificates** (and
+  **MagicDNS**) in the Tailscale admin console, then restart the add-on.
+- **The HTTPS route does not appear or the URL does not load**: confirm the
+  add-on node is online in the admin console, the client device is connected
+  to the same tailnet, restrictive ACLs allow TCP `443` to the node, and the
+  add-on log shows no Tailscale bring-up warning. Wait briefly for the first
+  certificate issuance, then reload. Tailscale is brought up in the background
+  so T3 Code can start right away, and T3 Code probes the daemon at launch to
+  publish the route; if the node was still coming up at that moment, T3 Code
+  can miss the probe and the route stays unpublished. Restart the add-on once
+  the node is Running in the admin console; the route is published on that
+  start.
+- **T3 Code is still served over HTTPS after disabling `tailscale_serve`**:
+  check the add-on log for `Tailscale HTTPS route cleanup failed` or
+  `Tailscale HTTPS route cleanup timed out`. Cleanup needs the userspace
+  daemon socket and a working `tailscale` CLI; if either was unavailable at
+  that start, the persisted route remains in the tailnet's Serve configuration
+  until a later start clears it. Restart the add-on with Tailscale available;
+  the warning disappears and the route is cleared (with debug logging enabled,
+  `Tailscale HTTPS root route cleared` confirms it). Do not run
+  `tailscale serve reset` to fix it unless you intend to remove every Serve
+  route on the node. T3 Code starts without `--tailscale-serve` either way.
 
 ## Terminal and file editing
 
@@ -483,6 +586,12 @@ the device, so installation and updates only wait for the download.
   for one start, then turn it back off. A tagged key also needs an explicit SSH
   ACL rule before the node is offered as a target; a freshly started node may
   need a short wait or reconnect for T3 Code's target cache to refresh.
+- **Tailscale HTTPS URL does not load or the route does not appear**: follow
+  the *Logs and troubleshooting* list under *Tailscale HTTPS for T3 Code*.
+  Tailscale is brought up in the background after T3 Code starts, so T3 Code
+  may probe before the node is Running and not publish the route until the next
+  start; restart the add-on once the node is online. A missing certificate,
+  restrictive ACLs or a cleanup timeout are also covered there.
 - **Tailscale re-authentication fails**: read the add-on log. `Tailscale force
   re-authentication requested` confirms `--force-reauth` was passed, then
   `Tailscale up failed (exit N)` or `Tailscale up timed out after 30s` gives the

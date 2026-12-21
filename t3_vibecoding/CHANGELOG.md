@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- Add a `tailscale_serve` option (default `false`) to serve T3 Code over
+  Tailscale HTTPS at the node's MagicDNS URL through T3 Code's native
+  `--tailscale-serve` flag when a Tailscale auth key is configured. It adds no
+  port, package or privilege and never enables Funnel; malformed values fail
+  closed, and the option is ignored with a log message when no auth key is set.
+  When the option is disabled, absent, null, malformed or ineffective, the
+  add-on makes a best-effort background cleanup call as `dev` with a bounded
+  timeout, `tailscale serve --https=443 --set-path=/ off`, to clear a stale
+  root HTTPS `443` Serve route; it preserves unrelated Serve routes instead of
+  resetting Serve, logs a warning on failure or timeout, and never blocks T3
+  Code startup. With no auth key configured, no Tailscale CLI command runs and
+  no Tailscale state is created.
+
 ## 0.23.0
 
 ### Added
