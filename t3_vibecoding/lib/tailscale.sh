@@ -18,6 +18,7 @@ TAILSCALE_SOCKET_POLL_SECONDS="${TAILSCALE_SOCKET_POLL_SECONDS:-0.2}"
 TAILSCALE_DAEMON_POLL_SECONDS="${TAILSCALE_DAEMON_POLL_SECONDS:-2}"
 TAILSCALE_STATUS_TIMEOUT_SECONDS="${TAILSCALE_STATUS_TIMEOUT_SECONDS:-5}"
 TAILSCALE_UP_TIMEOUT_SECONDS="${TAILSCALE_UP_TIMEOUT_SECONDS:-30}"
+TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS="${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS:-5}"
 TAILSCALE_DEFAULT_HOSTNAME="t3-vibecoding"
 
 # Log a non-fatal Tailscale warning; bring-up always continues instead of
@@ -99,6 +100,36 @@ _tailscale_backend_state() {
   return 0
 }
 
+# Clear the root HTTPS 443 Serve route that a previous start persisted when
+# `tailscale_serve` was enabled. T3 Code owns that route while the option is
+# effective, so this only runs when it is not: clearing it keeps T3 Code from
+# being served over HTTPS after the option is disabled. Only the root route is
+# removed; a global Serve reset would wipe unrelated routes, so it is never
+# used. The call runs as `dev` with a bounded timeout and a failure is only a
+# warning, never a reason to stop T3 Code.
+_tailscale_clear_stale_serve_route() {
+  local status=0
+
+  if startup_tailscale_serve_enabled; then
+    return 0
+  fi
+
+  bashio::log.info "Clearing stale Tailscale HTTPS root route"
+  startup_run_as_dev timeout "${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS}" \
+    tailscale serve --https=443 --set-path=/ off </dev/null || status=$?
+
+  if [ "${status}" -eq 0 ]; then
+    bashio::log.info "Tailscale HTTPS root route cleared"
+    return 0
+  fi
+  if [ "${status}" -eq 124 ]; then
+    _tailscale_warn "Tailscale HTTPS route cleanup timed out after ${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS}s; continuing"
+  else
+    _tailscale_warn "Tailscale HTTPS route cleanup failed (exit ${status}); continuing"
+  fi
+  return 0
+}
+
 # Background worker: bring the node up with a bounded timeout and log the
 # outcome. Runs after tailscale_start returned, so T3 Code is never delayed.
 _tailscale_up() {
@@ -133,13 +164,15 @@ _tailscale_up() {
 
   if [ "${status}" -eq 0 ]; then
     bashio::log.info "Tailscale up: hostname ${hostname}, Tailscale SSH enabled"
-    return 0
-  fi
-  if [ "${status}" -eq 124 ]; then
+  elif [ "${status}" -eq 124 ]; then
     _tailscale_warn "Tailscale up timed out after ${TAILSCALE_UP_TIMEOUT_SECONDS}s; continuing without Tailscale"
   else
     _tailscale_warn "Tailscale up failed (exit ${status}); continuing without Tailscale"
   fi
+
+  # Best-effort, after the bring-up attempt so it never delays `tailscale up`,
+  # and inside this background worker so it never delays T3 Code startup.
+  _tailscale_clear_stale_serve_route
   return 0
 }
 

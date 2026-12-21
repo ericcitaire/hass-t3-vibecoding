@@ -18,6 +18,7 @@ export TAILSCALE_SOCKET_WAIT_SECONDS=2
 export TAILSCALE_SOCKET_POLL_SECONDS=0.02
 export TAILSCALE_DAEMON_POLL_SECONDS=0.02
 export TAILSCALE_UP_TIMEOUT_SECONDS=5
+export TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS=5
 
 # shellcheck source=/dev/null
 source "${ROOT}/t3_vibecoding/lib/tailscale.sh"
@@ -75,6 +76,12 @@ fi
 if [ "\${1:-}" = "up" ] && [ "\${STUB_TAILSCALE_UP_SLEEP:-0}" != "0" ]; then
   exec sleep "\${STUB_TAILSCALE_UP_SLEEP}"
 fi
+if [ "\${1:-}" = "serve" ]; then
+  if [ "\${STUB_TAILSCALE_SERVE_SLEEP:-0}" != "0" ]; then
+    exec sleep "\${STUB_TAILSCALE_SERVE_SLEEP}"
+  fi
+  exit "\${STUB_TAILSCALE_SERVE_EXIT:-0}"
+fi
 exit "\${STUB_TAILSCALE_UP_EXIT:-0}"
 EOF
 
@@ -100,6 +107,12 @@ tailscale_up_lines() {
 
 last_tailscale_up() {
   tailscale_up_lines | tail -n 1
+}
+
+# The Serve cleanup invocation also logs to tailscale.log; assert against the
+# Serve invocations only.
+tailscale_serve_lines() {
+  grep '^tailscale serve ' "${TEST_TMP}/tailscale.log" 2>/dev/null || true
 }
 
 # Kill a daemon stub left alive by a test, then wait for the background monitor
@@ -130,12 +143,13 @@ reset_tailscale_test() {
     "${TEST_TMP}/s6-setuidgid.log" "${TEST_TMP}/tailscale.stderr" \
     "${TEST_TMP}/tailscale.out"
   unset 'CONFIG_VALUES[tailscale_auth_key]' 'CONFIG_VALUES[tailscale_hostname]' \
-    'CONFIG_VALUES[tailscale_force_reauth]' \
+    'CONFIG_VALUES[tailscale_force_reauth]' 'CONFIG_VALUES[tailscale_serve]' \
     STUB_TAILSCALED_NO_SOCKET STUB_TAILSCALED_NO_STATE STUB_TAILSCALED_EXIT \
     STUB_TAILSCALED_SLEEP STUB_TAILSCALED_EXIT_AFTER_SOCKET \
     STUB_TAILSCALED_SOCKET_DELAY STUB_TAILSCALE_BACKEND_STATE \
     STUB_TAILSCALE_STATUS_EXIT STUB_TAILSCALE_UP_EXIT \
-    STUB_TAILSCALE_UP_SLEEP
+    STUB_TAILSCALE_UP_SLEEP STUB_TAILSCALE_SERVE_EXIT \
+    STUB_TAILSCALE_SERVE_SLEEP
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
   CONFIG_VALUES[lan_access]="true"
   CONFIG_VALUES[git_name]=""
@@ -183,6 +197,122 @@ test_disabled_does_not_start_tailscale_and_keeps_t3_launch() {
   ( startup_exec_t3 ) >/dev/null 2>&1
   assert_eq "$(cat "${TEST_TMP}/t3.log")" \
     "t3 --mode web --host 0.0.0.0 --port 4096 --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
+}
+
+test_disabled_serve_clears_stale_https_root_route_as_dev() {
+  reset_tailscale_test
+  local secret="tskey-auth-CLEANUP"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  CONFIG_VALUES[tailscale_serve]="false"
+  startup_load_options
+
+  run_tailscale_start
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale HTTPS root route cleared"
+
+  assert_eq "$(tailscale_serve_lines)" \
+    "tailscale serve --https=443 --set-path=/ off"
+  assert_contains "$(cat "${TEST_TMP}/s6-setuidgid.log")" \
+    "s6-setuidgid dev timeout ${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS} tailscale serve --https=443 --set-path=/ off"
+
+  case "$(cat "${TEST_TMP}/tailscale.log")" in
+    *"serve reset"*) fail "global Serve reset invoked" ;;
+    *funnel*) fail "Funnel invoked" ;;
+  esac
+
+  # T3 Code still starts without --tailscale-serve after the cleanup.
+  ( startup_exec_t3 ) >/dev/null 2>&1
+  case "$(cat "${TEST_TMP}/t3.log")" in
+    *"--tailscale-serve"*) fail "tailscale serve passed after disabling it" ;;
+  esac
+  assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
+}
+
+test_enabled_serve_leaves_the_route_to_t3() {
+  reset_tailscale_test
+  local secret="tskey-auth-SERVE-OWNER"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  CONFIG_VALUES[tailscale_serve]="true"
+  startup_load_options
+
+  run_tailscale_start
+  wait_for_log "${TEST_TMP}/log.info" "Tailscale up: hostname t3-vibecoding"
+
+  assert_eq "$(tailscale_serve_lines)" ""
+  case "$(cat "${TEST_TMP}/log.info")" in
+    *"Clearing stale Tailscale HTTPS root route"*) fail "cleanup ran while serve is effective" ;;
+  esac
+
+  ( startup_exec_t3 ) >/dev/null 2>&1
+  assert_contains "$(cat "${TEST_TMP}/t3.log")" "--tailscale-serve"
+  assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
+}
+
+test_serve_without_auth_key_invokes_no_tailscale_cli() {
+  reset_tailscale_test
+  CONFIG_VALUES[tailscale_serve]="true"
+  startup_load_options
+
+  run_tailscale_start
+
+  assert_no_file "${TEST_TMP}/tailscaled.log"
+  assert_no_file "${TEST_TMP}/tailscale.log"
+  [ ! -e "${TAILSCALE_STATE_DIR}" ] || fail "state directory created without an auth key"
+  [ ! -e "$(dirname "${TAILSCALE_SOCKET}")" ] || fail "socket directory created without an auth key"
+  assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale disabled"
+
+  ( startup_exec_t3 ) >/dev/null 2>&1
+  local invocation
+  invocation="$(cat "${TEST_TMP}/t3.log")"
+  case "${invocation}" in
+    *"--tailscale-serve"*) fail "tailscale serve passed without an auth key" ;;
+  esac
+  assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale HTTPS ignored"
+}
+
+test_serve_cleanup_failure_warns_and_t3_starts() {
+  reset_tailscale_test
+  local secret="tskey-auth-CLEANUP-FAIL"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  CONFIG_VALUES[tailscale_serve]="false"
+  export STUB_TAILSCALE_SERVE_EXIT=1
+  startup_load_options
+
+  run_tailscale_start
+  wait_for_log "${TEST_TMP}/tailscale.out" \
+    "Tailscale HTTPS route cleanup failed (exit 1)"
+
+  ( startup_exec_t3 ) >/dev/null 2>&1
+  assert_contains "$(cat "${TEST_TMP}/t3.log")" "t3 --mode web"
+  case "$(cat "${TEST_TMP}/t3.log")" in
+    *"--tailscale-serve"*) fail "tailscale serve passed after a cleanup failure" ;;
+  esac
+  assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
+}
+
+test_serve_cleanup_timeout_warns_and_t3_starts() {
+  reset_tailscale_test
+  local secret="tskey-auth-CLEANUP-TIMEOUT"
+  CONFIG_VALUES[tailscale_auth_key]="${secret}"
+  CONFIG_VALUES[tailscale_serve]="false"
+  export STUB_TAILSCALE_SERVE_SLEEP=5
+  TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS=0.2
+  startup_load_options
+
+  local start="${SECONDS}"
+  run_tailscale_start
+  [ $((SECONDS - start)) -lt 3 ] || fail "tailscale_start blocked on the Serve cleanup"
+
+  ( startup_exec_t3 ) >/dev/null 2>&1
+  assert_contains "$(cat "${TEST_TMP}/t3.log")" "t3 --mode web"
+
+  wait_for_log "${TEST_TMP}/tailscale.out" \
+    "Tailscale HTTPS route cleanup timed out"
+  assert_no_secret_in_logs "${secret}"
+  stop_test_tailscaled
 }
 
 test_auth_key_starts_userspace_daemon_and_ssh_up() {
@@ -495,6 +625,11 @@ test_daemon_exit_after_up_is_logged() {
 }
 
 run_test test_disabled_does_not_start_tailscale_and_keeps_t3_launch
+run_test test_disabled_serve_clears_stale_https_root_route_as_dev
+run_test test_enabled_serve_leaves_the_route_to_t3
+run_test test_serve_without_auth_key_invokes_no_tailscale_cli
+run_test test_serve_cleanup_failure_warns_and_t3_starts
+run_test test_serve_cleanup_timeout_warns_and_t3_starts
 run_test test_auth_key_starts_userspace_daemon_and_ssh_up
 run_test test_custom_hostname_and_persisted_state_skip_auth_key
 run_test test_existing_state_with_needs_login_passes_auth_key_without_force_reauth

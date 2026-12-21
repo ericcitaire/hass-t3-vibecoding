@@ -65,7 +65,7 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
 | `tailscale_auth_key` | *(empty)* | Optional masked Tailscale auth key. When set, the add-on runs a userspace Tailscale node with Tailscale SSH; prefer a one-off key. |
 | `tailscale_hostname` | *(empty)* | Tailscale node hostname; defaults to `t3-vibecoding` when empty. |
 | `tailscale_force_reauth` | `false` | Temporary recovery switch: re-authenticate the Tailscale node with `tailscale_auth_key` on the next start, even when persisted state exists. Turn it back off once the node is up. |
-| `tailscale_serve` | `false` | Serve T3 Code over Tailscale HTTPS at the node's MagicDNS name (`https://<hostname>.<tailnet>.ts.net/`) when `tailscale_auth_key` is set. Requires MagicDNS and HTTPS Certificates in the Tailscale admin console; ignored with no auth key. |
+| `tailscale_serve` | `false` | Serve T3 Code over Tailscale HTTPS at the node's MagicDNS name (`https://<hostname>.<tailnet>.ts.net/`) when `tailscale_auth_key` is set. Requires MagicDNS and HTTPS Certificates in the Tailscale admin console; ignored with no auth key. Disabling it clears the stale root HTTPS `443` Serve route. |
 
 The **container port** is fixed: `4096` for T3 Code. To change the **host**
 port, use the add-on network settings in Home Assistant; `webui` and the
@@ -271,6 +271,26 @@ both `lan_access: true` (`0.0.0.0`) and `lan_access: false` (`127.0.0.1`); T3's
 Serve integration maps the wildcard listener to loopback for its local
 upstream.
 
+#### Disabling Tailscale HTTPS and stale routes
+
+Turning `tailscale_serve` off does not rely on T3 Code to remove the route it
+published earlier. When a Tailscale auth key is configured and the option is
+not effective (disabled, absent, `null` or malformed), the add-on makes a
+best-effort cleanup call as `dev` with a bounded timeout:
+
+```sh
+tailscale serve --https=443 --set-path=/ off
+```
+
+Only the root HTTPS `443` route is cleared; other Serve routes on the node are
+preserved. The add-on never runs `tailscale serve reset`, because that would
+remove every Serve route. Cleanup runs in the background after the Tailscale
+bring-up attempt, so it never blocks T3 Code startup, and T3 Code is launched
+without `--tailscale-serve`. If the call fails or times out, the add-on logs a
+warning and T3 Code starts normally. With no auth key configured, the add-on
+does not invoke the Tailscale CLI and creates no Tailscale state, so there is
+no route to clear.
+
 #### Setup
 
 1. In the Tailscale admin console, enable **MagicDNS** and **HTTPS
@@ -302,6 +322,14 @@ phone notifications still require T3 Connect.
 - `Tailscale HTTPS ignored: no auth key configured` — the option is on but
   `tailscale_auth_key` is empty; Tailscale is not started and T3 Code starts
   without `--tailscale-serve`.
+- `Clearing stale Tailscale HTTPS root route` — the option is not effective
+  and an auth key is configured, so the add-on is clearing the root HTTPS
+  `443` Serve route.
+- `Tailscale HTTPS root route cleared` — the stale root route was removed.
+- `Tailscale HTTPS route cleanup failed (exit N)` or `Tailscale HTTPS route
+  cleanup timed out after Ns` — cleanup did not complete. This is a warning:
+  T3 Code still starts without `--tailscale-serve`. The persisted route may
+  remain until a later start with Tailscale available clears it.
 - **Certificate error in the T3 Code log**: enable **HTTPS Certificates** (and
   **MagicDNS**) in the Tailscale admin console, then restart the add-on.
 - **The HTTPS route does not appear or the URL does not load**: confirm the
@@ -309,6 +337,15 @@ phone notifications still require T3 Connect.
   to the same tailnet, restrictive ACLs allow TCP `443` to the node, and the
   add-on log shows no Tailscale bring-up warning. Wait briefly for the first
   certificate issuance, then reload.
+- **T3 Code is still served over HTTPS after disabling `tailscale_serve`**:
+  check the add-on log for `Tailscale HTTPS route cleanup failed` or
+  `Tailscale HTTPS route cleanup timed out`. Cleanup needs the userspace
+  daemon socket and a working `tailscale` CLI; if either was unavailable at
+  that start, the persisted route remains in the tailnet's Serve configuration
+  until a later start clears it. Restart the add-on with Tailscale available
+  and confirm the log reports `Tailscale HTTPS root route cleared`. Do not run
+  `tailscale serve reset` to fix it unless you intend to remove every Serve
+  route on the node. T3 Code starts without `--tailscale-serve` either way.
 
 ## Terminal and file editing
 
