@@ -53,6 +53,20 @@ Authentication key generated in the Tailscale admin console and stored in
 `0600` file, never process arguments or logs.
 _Avoid_: Tailscale password, OAuth secret
 
+**Tailscale HTTPS**:
+T3 Code served over Tailscale Serve at the node's MagicDNS HTTPS URL
+(`https://<hostname>.<tailnet>.ts.net/`), enabled opt-in by `tailscale_serve`
+when an auth key is configured; reachable only from the tailnet, with no Funnel
+and no published port.
+_Avoid_: Tailscale tunnel, Funnel, Serve proxy
+
+**Stale Serve route**:
+Root Tailscale HTTPS `443` Serve route persisted on the node from an earlier
+start when `tailscale_serve` was enabled, cleared with
+`tailscale serve --https=443 --set-path=/ off` when the option is not
+effective.
+_Avoid_: Serve reset, global reset
+
 **Open in VS Code**:
 T3 Code action that offers a `vscode-remote` target for the add-on's Tailscale
 MagicDNS name and opens the project path over Tailscale SSH.

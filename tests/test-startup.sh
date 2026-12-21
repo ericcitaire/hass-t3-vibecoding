@@ -106,9 +106,8 @@ test_tailscale_serve_disabled_absent_null_or_malformed_keeps_launch() {
     ( startup_exec_t3 ) >/dev/null 2>&1
 
     invocation="$(cat "${TEST_TMP}/t3.log")"
-    case "${invocation}" in
-      *"--tailscale-serve"*) fail "tailscale serve passed for value [${value}]" ;;
-    esac
+    assert_eq "${invocation}" \
+      "t3 --mode web --host 0.0.0.0 --port ${T3_PORT} --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
     assert_contains "$(cat "${TEST_TMP}/log.info")" "Tailscale HTTPS disabled"
     stderr="$(cat "${TEST_TMP}/warn.log")"
     if [ "${value}" = "yes-please" ]; then
@@ -133,9 +132,8 @@ test_tailscale_serve_true_without_auth_key_is_ignored() {
 
   local invocation
   invocation="$(cat "${TEST_TMP}/t3.log")"
-  case "${invocation}" in
-    *"--tailscale-serve"*) fail "tailscale serve passed without an auth key" ;;
-  esac
+  assert_eq "${invocation}" \
+    "t3 --mode web --host 0.0.0.0 --port ${T3_PORT} --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
   local log
   log="$(cat "${TEST_TMP}/log.info")"
   assert_contains "${log}" "Tailscale HTTPS ignored"

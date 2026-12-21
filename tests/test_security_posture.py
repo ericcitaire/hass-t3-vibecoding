@@ -60,12 +60,9 @@ class SecurityPostureTest(unittest.TestCase):
     def test_no_privileged_networking_for_tailscale(self):
         # Comments explain the absence of these settings, so inspect only the
         # effective Dockerfile and shell instructions.
-        def code(text: str) -> str:
-            return "\n".join(
-                line for line in text.splitlines() if not line.lstrip().startswith("#")
-            )
-
-        combined = "\n".join(code(text) for text in (DOCKERFILE, RUN_SH, TAILSCALE_SH))
+        combined = "\n".join(
+            shell_code(text) for text in (DOCKERFILE, RUN_SH, TAILSCALE_SH)
+        )
         for forbidden in (
             "--privileged",
             "NET_ADMIN",

@@ -76,6 +76,10 @@ bashio::log.info() {
   printf 'INFO: %s\n' "$*" >> "${TEST_TMP}/log.info"
 }
 
+bashio::log.debug() {
+  printf 'DEBUG: %s\n' "$*" >> "${TEST_TMP}/log.debug"
+}
+
 bashio::log.warning() {
   printf 'WARN: %s\n' "$*" >&2
 }

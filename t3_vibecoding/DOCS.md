@@ -285,11 +285,11 @@ tailscale serve --https=443 --set-path=/ off
 Only the root HTTPS `443` route is cleared; other Serve routes on the node are
 preserved. The add-on never runs `tailscale serve reset`, because that would
 remove every Serve route. Cleanup runs in the background after the Tailscale
-bring-up attempt, so it never blocks T3 Code startup, and T3 Code is launched
-without `--tailscale-serve`. If the call fails or times out, the add-on logs a
-warning and T3 Code starts normally. With no auth key configured, the add-on
-does not invoke the Tailscale CLI and creates no Tailscale state, so there is
-no route to clear.
+bring-up attempt, or as soon as the daemon fails to start, so it never blocks
+T3 Code startup, and T3 Code is launched without `--tailscale-serve`. If the
+call fails or times out, the add-on logs a warning and T3 Code starts normally.
+With no auth key configured, the add-on does not invoke the Tailscale CLI and
+creates no Tailscale state, so there is no route to clear.
 
 #### Setup
 
@@ -322,10 +322,9 @@ phone notifications still require T3 Connect.
 - `Tailscale HTTPS ignored: no auth key configured` — the option is on but
   `tailscale_auth_key` is empty; Tailscale is not started and T3 Code starts
   without `--tailscale-serve`.
-- `Clearing stale Tailscale HTTPS root route` — the option is not effective
-  and an auth key is configured, so the add-on is clearing the root HTTPS
-  `443` Serve route.
-- `Tailscale HTTPS root route cleared` — the stale root route was removed.
+- `Clearing stale Tailscale HTTPS root route` and `Tailscale HTTPS root route
+  cleared` — debug-level messages logged only when debug logging is enabled;
+  routine cleanup is not logged at info level on every start.
 - `Tailscale HTTPS route cleanup failed (exit N)` or `Tailscale HTTPS route
   cleanup timed out after Ns` — cleanup did not complete. This is a warning:
   T3 Code still starts without `--tailscale-serve`. The persisted route may
@@ -336,14 +335,20 @@ phone notifications still require T3 Connect.
   add-on node is online in the admin console, the client device is connected
   to the same tailnet, restrictive ACLs allow TCP `443` to the node, and the
   add-on log shows no Tailscale bring-up warning. Wait briefly for the first
-  certificate issuance, then reload.
+  certificate issuance, then reload. Tailscale is brought up in the background
+  so T3 Code can start right away, and T3 Code probes the daemon at launch to
+  publish the route; if the node was still coming up at that moment, T3 Code
+  can miss the probe and the route stays unpublished. Restart the add-on once
+  the node is Running in the admin console; the route is published on that
+  start.
 - **T3 Code is still served over HTTPS after disabling `tailscale_serve`**:
   check the add-on log for `Tailscale HTTPS route cleanup failed` or
   `Tailscale HTTPS route cleanup timed out`. Cleanup needs the userspace
   daemon socket and a working `tailscale` CLI; if either was unavailable at
   that start, the persisted route remains in the tailnet's Serve configuration
-  until a later start clears it. Restart the add-on with Tailscale available
-  and confirm the log reports `Tailscale HTTPS root route cleared`. Do not run
+  until a later start clears it. Restart the add-on with Tailscale available;
+  the warning disappears and the route is cleared (with debug logging enabled,
+  `Tailscale HTTPS root route cleared` confirms it). Do not run
   `tailscale serve reset` to fix it unless you intend to remove every Serve
   route on the node. T3 Code starts without `--tailscale-serve` either way.
 
@@ -581,6 +586,12 @@ the device, so installation and updates only wait for the download.
   for one start, then turn it back off. A tagged key also needs an explicit SSH
   ACL rule before the node is offered as a target; a freshly started node may
   need a short wait or reconnect for T3 Code's target cache to refresh.
+- **Tailscale HTTPS URL does not load or the route does not appear**: follow
+  the *Logs and troubleshooting* list under *Tailscale HTTPS for T3 Code*.
+  Tailscale is brought up in the background after T3 Code starts, so T3 Code
+  may probe before the node is Running and not publish the route until the next
+  start; restart the add-on once the node is online. A missing certificate,
+  restrictive ACLs or a cleanup timeout are also covered there.
 - **Tailscale re-authentication fails**: read the add-on log. `Tailscale force
   re-authentication requested` confirms `--force-reauth` was passed, then
   `Tailscale up failed (exit N)` or `Tailscale up timed out after 30s` gives the
