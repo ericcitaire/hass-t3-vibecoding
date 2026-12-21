@@ -115,8 +115,9 @@ RUN mkdir -p /etc/t3-vibecoding \
       --arg claude "${CLAUDE_CODE_VERSION}" \
       --arg codex "${CODEX_VERSION}" \
       --arg copilot "${COPILOT_VERSION}" \
+      --arg tailscale "${TAILSCALE_VERSION}" \
       --arg addon "${BUILD_VERSION}" \
-      '{opencode: $opencode, t3: $t3, claude: $claude, codex: $codex, copilot: $copilot, addon: $addon}' \
+      '{opencode: $opencode, t3: $t3, claude: $claude, codex: $codex, copilot: $copilot, tailscale: $tailscale, addon: $addon}' \
       > /etc/t3-vibecoding/versions.json \
  && chmod 644 /etc/t3-vibecoding/versions.json
 

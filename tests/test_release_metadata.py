@@ -59,10 +59,24 @@ class CatalogueTest(unittest.TestCase):
         self.assertEqual(tailscale.arg, "TAILSCALE_VERSION")
         self.assertEqual(tailscale.docs_patterns, (r"`tailscale` (v?\d+\.\d+\.\d+)",))
 
+    def test_every_catalogue_entry_declares_its_stamp_key(self):
+        self.assertEqual(
+            {item.key: item.stamp_key for item in versions.COMPONENTS},
+            {
+                "opencode": "opencode",
+                "t3": "t3",
+                "claude": "claude",
+                "codex": "codex",
+                "copilot": "copilot",
+                "tailscale": "tailscale",
+            },
+        )
+
     def test_catalogue_identities_are_unique(self):
         self.assertEqual(versions.validate_components(versions.COMPONENTS), [])
         keys = [item.key for item in versions.COMPONENTS]
         args = [item.arg for item in versions.COMPONENTS]
+        stamp_keys = [item.stamp_key for item in versions.COMPONENTS]
         patterns = [
             pattern
             for item in versions.COMPONENTS
@@ -70,6 +84,7 @@ class CatalogueTest(unittest.TestCase):
         ]
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(len(args), len(set(args)))
+        self.assertEqual(len(stamp_keys), len(set(stamp_keys)))
         self.assertEqual(len(patterns), len(set(patterns)))
 
     def test_swept_and_manual_helpers_follow_the_catalogue_modes(self):
@@ -97,6 +112,8 @@ class CatalogueTest(unittest.TestCase):
             ("label", ""),
             ("short", ""),
             ("arg", ""),
+            ("stamp_key", ""),
+            ("stamp_key", None),
             ("docs_patterns", ()),
         ):
             with self.subTest(field=field):
@@ -157,6 +174,15 @@ class CatalogueTest(unittest.TestCase):
                 "duplicate documentation pattern",
                 replace(base, key="other", arg="OTHER_VERSION"),
             ),
+            (
+                "duplicate stamp key 't3'",
+                replace(
+                    base,
+                    key="other",
+                    arg="OTHER_VERSION",
+                    docs_patterns=other_pattern,
+                ),
+            ),
         )
         for expected, duplicate in cases:
             with self.subTest(expected=expected):
@@ -164,6 +190,17 @@ class CatalogueTest(unittest.TestCase):
                 self.assertTrue(
                     any(expected in error for error in errors), errors
                 )
+
+    def test_component_stamp_key_cannot_use_the_reserved_addon_key(self):
+        broken = replace(component("t3"), stamp_key="addon")
+        errors = versions.validate_components([broken])
+        self.assertTrue(
+            any(
+                "t3" in error and "addon" in error and "reserved" in error
+                for error in errors
+            ),
+            errors,
+        )
 
     def test_check_files_rejects_a_malformed_catalogue(self):
         files = versions.read_surfaces(ROOT)
@@ -308,6 +345,18 @@ class SurfacesTest(unittest.TestCase):
         )
         errors = versions.check_files(broken)
         self.assertTrue(any("must decrease" in error for error in errors))
+
+    def test_dockerfile_stamp_covers_every_catalogue_component_and_addon(self):
+        dockerfile = self.files[versions.DOCKERFILE]
+        for item in versions.COMPONENTS:
+            with self.subTest(component=item.key):
+                self.assertIn(
+                    f'--arg {item.stamp_key} "${{{item.arg}}}"', dockerfile
+                )
+                self.assertIn(f"{item.stamp_key}: ${item.stamp_key}", dockerfile)
+        self.assertIn('--arg addon "${BUILD_VERSION}"', dockerfile)
+        self.assertIn("addon: $addon", dockerfile)
+        self.assertIn("chmod 644 /etc/t3-vibecoding/versions.json", dockerfile)
 
     def test_docs_rewrite_updates_every_quotation(self):
         component = next(c for c in versions.COMPONENTS if c.key == "t3")
