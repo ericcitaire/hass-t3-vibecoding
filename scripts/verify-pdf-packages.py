@@ -12,9 +12,12 @@ Run locally in the add-on container or from a checkout:
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import package_inventory
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "t3_vibecoding" / "Dockerfile"
@@ -27,29 +30,12 @@ REQUIRED = {
     "python3-reportlab": "ReportLab for generating PDFs",
 }
 
-INSTALL = re.compile(r"apt-get\s+install\b(?P<args>.*?)(?:&&|\Z)", re.DOTALL)
-TOKEN = re.compile(r"^[a-z0-9][a-z0-9+.-]*$")
-
-
-def installed_packages(text: str) -> set[str]:
-    """Return every package named by an `apt-get install` command in a Dockerfile."""
-
-    packages: set[str] = set()
-    for match in INSTALL.finditer(text):
-        args = match.group("args").replace("\\", " ")
-        for token in re.split(r"\s+", args):
-            if TOKEN.match(token):
-                packages.add(token)
-    return packages
-
-
-def missing_packages(packages: set[str]) -> list[str]:
-    return [name for name in REQUIRED if name not in packages]
-
 
 def main() -> int:
-    packages = installed_packages(DOCKERFILE.read_text(encoding="utf-8"))
-    missing = missing_packages(packages)
+    packages = package_inventory.installed_packages(
+        DOCKERFILE.read_text(encoding="utf-8")
+    )
+    missing = package_inventory.missing_packages(packages, REQUIRED)
     if missing:
         print("PDF tooling check failed:", file=sys.stderr)
         for name in missing:
