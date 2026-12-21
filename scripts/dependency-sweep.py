@@ -376,6 +376,7 @@ def prepare(
             surfaces[versions.CHANGELOG], version, bullets
         ),
         versions.DOCS: docs,
+        versions.STARTUP: surfaces[versions.STARTUP],
     }
 
     errors = versions.check_files(files)
