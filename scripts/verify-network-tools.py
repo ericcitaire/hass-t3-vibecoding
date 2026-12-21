@@ -20,11 +20,14 @@ Run inside the built image with the checkout mounted to check the binaries too:
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import package_inventory
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "t3_vibecoding" / "Dockerfile"
@@ -54,25 +57,6 @@ REQUIRED = {
     "libcap2-bin": ("setcap for the raw-socket file capabilities", ("setcap",)),
 }
 
-INSTALL = re.compile(r"apt-get\s+install\b(?P<args>.*?)(?:&&|\Z)", re.DOTALL)
-TOKEN = re.compile(r"^[a-z0-9][a-z0-9+.-]*$")
-
-
-def installed_packages(text: str) -> set[str]:
-    """Return every package named by an `apt-get install` command in a Dockerfile."""
-
-    packages: set[str] = set()
-    for match in INSTALL.finditer(text):
-        args = match.group("args").replace("\\", " ")
-        for token in re.split(r"\s+", args):
-            if TOKEN.match(token):
-                packages.add(token)
-    return packages
-
-
-def missing_packages(packages: set[str]) -> list[str]:
-    return [name for name in REQUIRED if name not in packages]
-
 
 def required_binaries() -> list[str]:
     return [binary for _, binaries in REQUIRED.values() for binary in binaries]
@@ -91,8 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    packages = installed_packages(DOCKERFILE.read_text(encoding="utf-8"))
-    missing = missing_packages(packages)
+    packages = package_inventory.installed_packages(
+        DOCKERFILE.read_text(encoding="utf-8")
+    )
+    missing = package_inventory.missing_packages(packages, REQUIRED)
     if missing:
         print("Network toolbox check failed:", file=sys.stderr)
         for name in missing:
