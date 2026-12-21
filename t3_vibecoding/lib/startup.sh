@@ -11,6 +11,7 @@ T3_LAN_HOST="0.0.0.0"
 T3_LOOPBACK_HOST="127.0.0.1"
 VERSIONS_FILE="${VERSIONS_FILE:-/etc/t3-vibecoding/versions.json}"
 STARTUP_PATH="${STARTUP_PATH:-/usr/local/bin:/usr/bin:/usr/sbin:/bin:${HOME_DIR}/.opencode/bin}"
+TAILSCALE_DEFAULT_HOSTNAME="t3-vibecoding"
 
 STARTUP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
@@ -104,7 +105,7 @@ _startup_build_t3_secret_env() {
   done < <(bashio::config 'env_vars' | jq -r '.[]? | [.name, .value] | @tsv' 2>/dev/null || true)
 }
 
-startup_run_as_dev() {
+_startup_run_as_dev() {
   _startup_build_dev_env
   env "${STARTUP_DEV_ENV[@]}" s6-setuidgid "${DEV_USER}" "$@"
 }
@@ -123,12 +124,12 @@ startup_prepare_home() {
   chown "${DEV_UID}:${DEV_GID}" "${workspace}"
 
   if bashio::var.has_value "${STARTUP_OPTIONS[git_name]}"; then
-    startup_run_as_dev git config --global user.name "${STARTUP_OPTIONS[git_name]}"
+    _startup_run_as_dev git config --global user.name "${STARTUP_OPTIONS[git_name]}"
   fi
   if bashio::var.has_value "${STARTUP_OPTIONS[git_email]}"; then
-    startup_run_as_dev git config --global user.email "${STARTUP_OPTIONS[git_email]}"
+    _startup_run_as_dev git config --global user.email "${STARTUP_OPTIONS[git_email]}"
   fi
-  startup_run_as_dev git config --global --add safe.directory "${workspace}"
+  _startup_run_as_dev git config --global --add safe.directory "${workspace}"
 }
 
 startup_log_versions() {
@@ -175,6 +176,15 @@ startup_tailscale_serve_effective() {
     bashio::var.has_value "${STARTUP_OPTIONS[tailscale_auth_key]:-}"
 }
 
+_startup_tailscale_hostname() {
+  local hostname="${STARTUP_OPTIONS[tailscale_hostname]:-}"
+
+  if ! bashio::var.has_value "${hostname}"; then
+    hostname="${TAILSCALE_DEFAULT_HOSTNAME}"
+  fi
+  printf '%s' "${hostname}"
+}
+
 startup_t3_host() {
   if startup_lan_access_enabled; then
     printf '%s' "${T3_LAN_HOST}"
@@ -211,7 +221,7 @@ startup_watchdog_probe_listener() {
   done
 
   bashio::log.info "LAN HTTP access disabled: starting watchdog TCP probe on ${address}:${T3_PORT}"
-  if startup_run_as_dev socat "TCP-LISTEN:${T3_PORT},bind=${address},reuseaddr,fork" "EXEC:/bin/true"; then
+  if _startup_run_as_dev socat "TCP-LISTEN:${T3_PORT},bind=${address},reuseaddr,fork" "EXEC:/bin/true"; then
     status=0
   else
     status=$?
@@ -287,12 +297,38 @@ startup_exec_t3() {
 # Single startup entry point: owns the complete boot order and ends by exec'ing
 # T3 Code.
 startup_boot() {
+  local force_reauth="false"
+  local serve_effective="false"
+
   startup_load_options
   startup_prepare_home
   startup_start_watchdog_probe
   _startup_build_t3_secret_env
   startup_log_versions
-  credentials_apply
-  tailscale_start
+  credentials_apply \
+    _startup_run_as_dev \
+    "${DEV_UID}" \
+    "${DEV_GID}" \
+    "${HOME_DIR}" \
+    "${T3_HOME}" \
+    "${STARTUP_OPTIONS[github_token]}" \
+    "${STARTUP_OPTIONS[opencode_config_json]}" \
+    "${STARTUP_OPTIONS[opencode_auth_json]}" \
+    "${STARTUP_OPTIONS[t3_settings_json]}"
+
+  if startup_tailscale_force_reauth_enabled; then
+    force_reauth="true"
+  fi
+  if startup_tailscale_serve_effective; then
+    serve_effective="true"
+  fi
+  tailscale_start \
+    _startup_run_as_dev \
+    "${DEV_UID}" \
+    "${DEV_GID}" \
+    "${STARTUP_OPTIONS[tailscale_auth_key]:-}" \
+    "$(_startup_tailscale_hostname)" \
+    "${force_reauth}" \
+    "${serve_effective}"
   startup_exec_t3
 }
