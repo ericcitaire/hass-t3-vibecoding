@@ -35,5 +35,8 @@ configuration:
   tailscale_force_reauth:
     name: "Tailscale force re-authentication"
     description: "Temporary recovery switch: re-authenticate the Tailscale node with the configured auth key on the next start, even when persisted state exists. Turn it back off once the node is up."
+  tailscale_serve:
+    name: "Tailscale HTTPS for T3 Code"
+    description: "Serve T3 Code over Tailscale HTTPS at the node's MagicDNS name when a Tailscale auth key is configured. Requires MagicDNS and HTTPS Certificates in the Tailscale admin console; ignored when no auth key is configured."
 network:
   "4096/TCP": "T3 Code web interface"

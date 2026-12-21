@@ -48,6 +48,7 @@ startup_load_options() {
   STARTUP_OPTIONS[tailscale_auth_key]="$(bashio::config 'tailscale_auth_key')"
   STARTUP_OPTIONS[tailscale_hostname]="$(bashio::config 'tailscale_hostname')"
   STARTUP_OPTIONS[tailscale_force_reauth]="$(bashio::config 'tailscale_force_reauth')"
+  STARTUP_OPTIONS[tailscale_serve]="$(bashio::config 'tailscale_serve')"
 
   # `lan_access` defaults to true (including legacy configs where the option is
   # missing/null). Any malformed value fails closed so a bad option can never
@@ -58,6 +59,11 @@ startup_load_options() {
   # off, and a malformed value fails safe to off so a bad option never
   # re-authenticates the node on every start.
   _startup_normalize_bool tailscale_force_reauth false false "disabling Tailscale re-authentication"
+
+  # `tailscale_serve` opts T3 Code into its native Tailscale Serve integration.
+  # Absent/null means off, and a malformed value fails closed to off so a bad
+  # option never exposes T3 Code over HTTPS unexpectedly.
+  _startup_normalize_bool tailscale_serve false false "disabling Tailscale HTTPS"
 }
 
 _startup_build_dev_env() {
@@ -131,6 +137,10 @@ startup_tailscale_force_reauth_enabled() {
   [ "${STARTUP_OPTIONS[tailscale_force_reauth]:-false}" = "true" ]
 }
 
+startup_tailscale_serve_enabled() {
+  [ "${STARTUP_OPTIONS[tailscale_serve]:-false}" = "true" ]
+}
+
 startup_t3_host() {
   if startup_lan_access_enabled; then
     printf '%s' "${T3_LAN_HOST}"
@@ -198,7 +208,8 @@ startup_start_watchdog_probe() {
 }
 
 startup_exec_t3() {
-  local host lan_state
+  local host lan_state tailscale_serve_state
+  local -a tailscale_serve_args=()
 
   host="$(startup_t3_host)"
   if startup_lan_access_enabled; then
@@ -207,7 +218,21 @@ startup_exec_t3() {
     lan_state="LAN HTTP access disabled"
   fi
 
-  bashio::log.info "Starting T3 Code on ${host}:${T3_PORT} (user ${DEV_USER}, workspace=${STARTUP_OPTIONS[workspace]}, ${lan_state})"
+  if startup_tailscale_serve_enabled; then
+    if bashio::var.has_value "${STARTUP_OPTIONS[tailscale_auth_key]:-}"; then
+      # T3 Code owns the Serve route: it probes HTTPS capability, publishes
+      # its local port on HTTPS 443 of the MagicDNS name and repairs the route
+      # on restart. The default HTTPS port 443 needs no port option.
+      tailscale_serve_args+=(--tailscale-serve)
+      tailscale_serve_state="Tailscale HTTPS enabled"
+    else
+      tailscale_serve_state="Tailscale HTTPS ignored: no auth key configured"
+    fi
+  else
+    tailscale_serve_state="Tailscale HTTPS disabled"
+  fi
+
+  bashio::log.info "Starting T3 Code on ${host}:${T3_PORT} (user ${DEV_USER}, workspace=${STARTUP_OPTIONS[workspace]}, ${lan_state}, ${tailscale_serve_state})"
 
   # `t3` is the default server command. `t3 serve` does not accept
   # `--auto-bootstrap-project-from-cwd` since t3 0.1.11 (it disables project
@@ -223,5 +248,6 @@ startup_exec_t3() {
       --base-dir "${T3_HOME}" \
       --no-browser \
       --auto-bootstrap-project-from-cwd \
+      "${tailscale_serve_args[@]}" \
       "${STARTUP_OPTIONS[workspace]}"
 }
