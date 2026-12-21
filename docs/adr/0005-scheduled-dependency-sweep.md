@@ -2,13 +2,21 @@
 
 Status: accepted; amended by [ADR 0007](0007-release-notes-and-git-tags.md)
 
-The image pins three upstream projects in the `Dockerfile`
-(`OPENCODE_VERSION`, `T3_VERSION`, `POWERLEVEL10K_VERSION`) and sits on the
-floating `base-debian:trixie` tag. Refreshing them was a documented manual
-procedure: look the versions up on npm, edit the build args, bump `version`,
-write the CHANGELOG entry, merge. In practice releases were forgotten, so users
-ran months-old OpenCode and T3 builds, and the built-in `t3 update` path is not
-an option (updates inside the container are lost on the next image build).
+The image pins five upstream npm projects in the `Dockerfile`
+(`OPENCODE_VERSION`, `T3_VERSION`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`,
+`COPILOT_VERSION`) plus a manually pinned Tailscale entry
+(`TAILSCALE_VERSION`), and sits on the floating `base-debian:trixie` tag.
+All six bundled components are declared in one release catalogue in
+`scripts/addon_versions.py`. Each catalogue entry carries the component's
+identity, build arg, documentation quote pattern, `versions.json` stamp key
+and sweep mode: the five npm components are `swept`, while Tailscale is a
+`manual pin` excluded from upstream lookups, drift detection, documentation
+rewriting and release notes. Refreshing the swept components was previously a
+documented manual procedure: look the versions up on npm, edit the build args,
+bump `version`, write the CHANGELOG entry, merge. In practice releases were
+forgotten, so users ran months-old OpenCode and T3 builds, and the built-in
+`t3 update` path is not an option (updates inside the container are lost on
+the next image build).
 
 The hard part is not noticing that a version moved: it is that a release is one
 atomic change across four surfaces — the build args, `version` in `config.yaml`
@@ -20,13 +28,22 @@ sweep is meant to remove.
 We added `.github/workflows/dependency-sweep.yml`, backed by
 `scripts/dependency-sweep.py` and the shared `scripts/addon_versions.py`:
 
-- a weekly schedule compares pinned versions with npm's `latest` dist-tag and
-  with the newest GitHub tag, and a monthly schedule also publishes a package
-  refresh so Debian and `apt` security fixes reach the image;
+- a weekly schedule compares pinned versions of `swept` catalogue entries with
+  npm's `latest` dist-tag and with the newest GitHub tag, and a monthly
+  schedule also publishes a package refresh so Debian and `apt` security fixes
+  reach the image;
 - when something moved, the workflow produces one commit on
   `chore/dependency-sweep` — build args, `version`, CHANGELOG entry, DOCS
   quotes — runs the full `Verify add-on` suite on that branch, then opens or
-  refreshes a single PR. Merging it is the release.
+  refreshes a single PR. Merging it is the release;
+- validation walks every catalogue entry, swept or manual pin, checking its
+  build arg and documentation quote against the pinned version, and checks
+  that the Dockerfile's `versions.json` stamp emits every catalogue stamp key
+  (each bound to its own build arg) plus `addon` and that startup version
+  logging reads exactly the catalogue stamp keys. Adding or renaming a
+  bundled component touches one catalogue entry plus its Dockerfile and
+  documentation support, and drift on any of those surfaces fails
+  verification.
 
 ## Considered Options
 
@@ -43,7 +60,7 @@ We added `.github/workflows/dependency-sweep.yml`, backed by
 - **Renovate, self-hosted**: `postUpgradeTasks` would let a script write the
   release surfaces in the same PR, but that requires a self-hosted runner
   configuration, a push token, and the same release script. It costs more
-  moving parts than it removes, for three dependencies.
+  moving parts than it removes, for five swept dependencies and one manual pin.
 - **Release tooling driven by commits** (`release-please`, `semantic-release`):
   rejected because the version lives in `config.yaml` rather than a manifest,
   and because agent-authored commits are not consistently conventional.
@@ -52,7 +69,10 @@ We added `.github/workflows/dependency-sweep.yml`, backed by
 
 - The release is one commit and one PR; `version`, the CHANGELOG and `DOCS.md`
   can no longer disagree by construction, and `scripts/verify-versions.py`
-  enforces it on every pull request.
+  enforces it on every pull request, along with the catalogue-derived
+  `versions.json` stamp and startup version-log coverage. Manual pins such as
+  Tailscale share the build-arg, documentation, stamp-key and startup checks
+  without entering the automated sweep.
 - The release PR is opened with `GITHUB_TOKEN`, so it does not trigger
   `pull_request` workflows. `verify.yml` therefore exposes `workflow_call` and
   the sweep runs it on the release branch before opening the PR; the PR body

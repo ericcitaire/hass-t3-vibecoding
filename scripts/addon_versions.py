@@ -34,8 +34,10 @@ DOCKERFILE = f"{ADDON_DIR}/Dockerfile"
 CONFIG = f"{ADDON_DIR}/config.yaml"
 CHANGELOG = f"{ADDON_DIR}/CHANGELOG.md"
 DOCS = f"{ADDON_DIR}/DOCS.md"
+STARTUP = f"{ADDON_DIR}/lib/startup.sh"
 
 SURFACES = (DOCKERFILE, CONFIG, CHANGELOG, DOCS)
+VERIFICATION_FILES = (*SURFACES, STARTUP)
 SWEEP_MODE_SWEPT = "swept"
 SWEEP_MODE_MANUAL_PIN = "manual pin"
 SWEEP_MODES = (SWEEP_MODE_SWEPT, SWEEP_MODE_MANUAL_PIN)
@@ -548,7 +550,10 @@ REFRESH_BULLET = (
 
 
 def read_surfaces(root: Path) -> dict[str, str]:
-    return {path: (root / path).read_text(encoding="utf-8") for path in SURFACES}
+    return {
+        path: (root / path).read_text(encoding="utf-8")
+        for path in VERIFICATION_FILES
+    }
 
 
 def check_unreleased(text: str) -> list[str]:
@@ -600,6 +605,129 @@ def check_unreleased(text: str) -> list[str]:
         errors.append(
             f"{CHANGELOG}: '## Unreleased' bullets must be under '### Added', "
             "'### Changed' or '### Fixed'"
+        )
+    return errors
+
+
+_STAMP_COMMAND = re.compile(
+    r"jq\s+-n(?P<body>.*?)>\s*/etc/t3-vibecoding/versions\.json",
+    re.DOTALL,
+)
+_STAMP_ARG = re.compile(
+    r"--arg\s+(?P<key>[A-Za-z0-9_]+)\s+\"\$\{(?P<arg>[A-Z0-9_]+)\}\""
+)
+_STAMP_PAIR = re.compile(
+    r"(?P<key>[A-Za-z0-9_]+)\s*:\s*\$(?P<variable>[A-Za-z0-9_]+)"
+)
+_STARTUP_FUNCTION = re.compile(
+    r"^startup_log_versions\(\)\s*\{(?P<body>.*?)^\}",
+    re.MULTILINE | re.DOTALL,
+)
+_STARTUP_READ = re.compile(
+    r"""jq\s+-r\s+['"]\.(?P<key>[A-Za-z0-9_]+)"""
+)
+
+
+def _stamp_bindings(text: str) -> dict[str, str]:
+    """Map each key emitted in versions.json to the build arg it reads."""
+
+    match = _STAMP_COMMAND.search(text)
+    if match is None:
+        raise ValueError(f"{DOCKERFILE}: no versions.json stamp found")
+    body = match.group("body")
+    declared: dict[str, str] = {}
+    for binding in _STAMP_ARG.finditer(body):
+        key = binding.group("key")
+        if key in declared:
+            raise ValueError(
+                f"{DOCKERFILE}: versions.json stamp declares {key!r} more than once"
+            )
+        declared[key] = binding.group("arg")
+    emitted: dict[str, str] = {}
+    for pair in _STAMP_PAIR.finditer(body):
+        key = pair.group("key")
+        variable = pair.group("variable")
+        if key in emitted:
+            raise ValueError(
+                f"{DOCKERFILE}: versions.json stamp emits {key!r} more than once"
+            )
+        if variable not in declared:
+            raise ValueError(
+                f"{DOCKERFILE}: versions.json stamp key {key!r} uses "
+                f"undeclared variable ${variable}"
+            )
+        emitted[key] = declared[variable]
+    if not emitted:
+        raise ValueError(f"{DOCKERFILE}: versions.json stamp emits no keys")
+    return emitted
+
+
+def startup_log_keys(text: str) -> list[str]:
+    """Return the versions.json keys read by startup version logging."""
+
+    match = _STARTUP_FUNCTION.search(text)
+    if match is None:
+        raise ValueError(f"{STARTUP}: no startup_log_versions function found")
+    return [key.group("key") for key in _STARTUP_READ.finditer(match.group("body"))]
+
+
+def check_stamp(text: str, components: Sequence[Component]) -> list[str]:
+    """Check the Dockerfile versions.json stamp against the catalogue."""
+
+    try:
+        bindings = _stamp_bindings(text)
+    except ValueError as error:
+        return [str(error)]
+
+    errors: list[str] = []
+    expected_keys = {component.stamp_key for component in components}
+    for component in components:
+        key = component.stamp_key
+        if key not in bindings:
+            errors.append(
+                f"{DOCKERFILE}: versions.json stamp is missing key {key!r} "
+                f"for {component.label}"
+            )
+        elif bindings[key] != component.arg:
+            errors.append(
+                f"{DOCKERFILE}: versions.json stamp key {key!r} is bound to "
+                f"ARG {bindings[key]}, expected {component.arg}"
+            )
+    if "addon" not in bindings:
+        errors.append(f"{DOCKERFILE}: versions.json stamp is missing key 'addon'")
+    elif bindings["addon"] != "BUILD_VERSION":
+        errors.append(
+            f"{DOCKERFILE}: versions.json stamp key 'addon' is bound to "
+            f"ARG {bindings['addon']}, expected BUILD_VERSION"
+        )
+    for key in sorted(bindings):
+        if key != "addon" and key not in expected_keys:
+            errors.append(
+                f"{DOCKERFILE}: versions.json stamp has unknown key {key!r}"
+            )
+    return errors
+
+
+def check_startup(text: str, components: Sequence[Component]) -> list[str]:
+    """Check that startup version logging reads every catalogue stamp key."""
+
+    try:
+        keys = startup_log_keys(text)
+    except ValueError as error:
+        return [str(error)]
+
+    errors: list[str] = []
+    expected = {component.stamp_key: component for component in components}
+    read = set(keys)
+    for component in components:
+        if component.stamp_key not in read:
+            errors.append(
+                f"{STARTUP}: startup version logging is missing stamp key "
+                f"{component.stamp_key!r} for {component.label}"
+            )
+    for key in sorted(read - set(expected)):
+        errors.append(
+            f"{STARTUP}: startup version logging reads unknown stamp key {key!r}"
         )
     return errors
 
@@ -661,6 +789,8 @@ def check_files(
                 f"ARG {component.arg}={pinned}"
             )
 
+    errors.extend(check_stamp(files[DOCKERFILE], components))
+    errors.extend(check_startup(files[STARTUP], components))
     return errors
 
 

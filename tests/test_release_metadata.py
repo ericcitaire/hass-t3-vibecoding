@@ -211,6 +211,19 @@ class CatalogueTest(unittest.TestCase):
         )
 
 
+class ArchitectureDecisionTest(unittest.TestCase):
+    def test_adr_0005_matches_the_catalogue_and_manual_tailscale_pin(self):
+        text = (
+            ROOT / "docs" / "adr" / "0005-scheduled-dependency-sweep.md"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("POWERLEVEL10K_VERSION", text)
+        self.assertIn("release catalogue", text)
+        self.assertIn("manual pin", text)
+        self.assertIn("versions.json", text)
+        self.assertIn("weekly", text)
+        self.assertIn("chore/dependency-sweep", text)
+
+
 class VersionMathTest(unittest.TestCase):
     def test_parse_accepts_a_v_prefix(self):
         self.assertEqual(versions.parse_version("v1.20.0"), (1, 20, 0))
@@ -357,6 +370,185 @@ class SurfacesTest(unittest.TestCase):
         self.assertIn('--arg addon "${BUILD_VERSION}"', dockerfile)
         self.assertIn("addon: $addon", dockerfile)
         self.assertIn("chmod 644 /etc/t3-vibecoding/versions.json", dockerfile)
+
+    def test_build_stamp_and_startup_reads_match_the_catalogue(self):
+        self.assertEqual(
+            versions.check_stamp(
+                self.files[versions.DOCKERFILE], versions.COMPONENTS
+            ),
+            [],
+        )
+        self.assertEqual(
+            versions.check_startup(self.files[versions.STARTUP], versions.COMPONENTS),
+            [],
+        )
+        self.assertEqual(
+            set(versions.startup_log_keys(self.files[versions.STARTUP])),
+            {item.stamp_key for item in versions.COMPONENTS},
+        )
+
+    def test_stamp_must_contain_every_catalogue_key(self):
+        claude = component("claude")
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            f'      --arg {claude.stamp_key} "${{{claude.arg}}}" \\\n', "", 1
+        )
+        dockerfile = dockerfile.replace(
+            f"{claude.stamp_key}: ${claude.stamp_key}, ", "", 1
+        )
+        stale[versions.DOCKERFILE] = dockerfile
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(
+                claude.stamp_key in error and "missing" in error
+                for error in errors
+            ),
+            errors,
+        )
+
+    def test_stamp_must_not_add_an_unknown_key(self):
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            '      --arg addon "${BUILD_VERSION}" \\\n',
+            '      --arg extra "${T3_VERSION}" \\\n'
+            '      --arg addon "${BUILD_VERSION}" \\\n',
+            1,
+        )
+        dockerfile = dockerfile.replace(
+            "addon: $addon}", "extra: $extra, addon: $addon}", 1
+        )
+        stale[versions.DOCKERFILE] = dockerfile
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("extra" in error and "unknown" in error for error in errors),
+            errors,
+        )
+
+    def test_stamp_must_not_rename_a_catalogue_key(self):
+        claude = component("claude")
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            f'--arg {claude.stamp_key} "${{{claude.arg}}}"',
+            f'--arg claude_cli "${{{claude.arg}}}"',
+            1,
+        )
+        dockerfile = dockerfile.replace(
+            f"{claude.stamp_key}: ${claude.stamp_key}",
+            "claude_cli: $claude_cli",
+            1,
+        )
+        stale[versions.DOCKERFILE] = dockerfile
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(claude.stamp_key in error for error in errors), errors
+        )
+        self.assertTrue(
+            any("claude_cli" in error for error in errors), errors
+        )
+
+    def test_stamp_key_must_be_bound_to_its_own_build_arg(self):
+        claude = component("claude")
+        codex = component("codex")
+        stale = dict(self.files)
+        stale[versions.DOCKERFILE] = self.files[versions.DOCKERFILE].replace(
+            f'--arg {claude.stamp_key} "${{{claude.arg}}}"',
+            f'--arg {claude.stamp_key} "${{{codex.arg}}}"',
+            1,
+        )
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(
+                claude.stamp_key in error
+                and codex.arg in error
+                and claude.arg in error
+                for error in errors
+            ),
+            errors,
+        )
+
+    def test_stamp_must_carry_the_addon_key(self):
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            '      --arg addon "${BUILD_VERSION}" \\\n', "", 1
+        )
+        dockerfile = dockerfile.replace("addon: $addon", "", 1)
+        stale[versions.DOCKERFILE] = dockerfile
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("addon" in error and "missing" in error for error in errors),
+            errors,
+        )
+
+    def test_startup_must_read_every_catalogue_stamp_key(self):
+        stale = dict(self.files)
+        line = (
+            "    tailscale_version=\"$(jq -r '.tailscale // \"unknown\"' "
+            "\"${VERSIONS_FILE}\")\"\n"
+        )
+        self.assertIn(line, self.files[versions.STARTUP])
+        stale[versions.STARTUP] = self.files[versions.STARTUP].replace(
+            line, "", 1
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(
+                "tailscale" in error and "missing" in error for error in errors
+            ),
+            errors,
+        )
+
+    def test_startup_must_not_read_an_unknown_stamp_key(self):
+        stale = dict(self.files)
+        line = (
+            "    tailscale_version=\"$(jq -r '.tailscale // \"unknown\"' "
+            "\"${VERSIONS_FILE}\")\"\n"
+        )
+        stale[versions.STARTUP] = self.files[versions.STARTUP].replace(
+            line,
+            line
+            + "    extra_version=\"$(jq -r '.extra // \"unknown\"' "
+            "\"${VERSIONS_FILE}\")\"\n",
+            1,
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("extra" in error and "unknown" in error for error in errors),
+            errors,
+        )
+
+    def test_startup_must_not_rename_a_catalogue_stamp_key(self):
+        stale = dict(self.files)
+        stale[versions.STARTUP] = self.files[versions.STARTUP].replace(
+            ".tailscale //", ".tail //", 1
+        )
+        self.assertNotEqual(
+            stale[versions.STARTUP], self.files[versions.STARTUP]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("tailscale" in error and "missing" in error for error in errors),
+            errors,
+        )
+        self.assertTrue(
+            any("'tail'" in error and "unknown" in error for error in errors),
+            errors,
+        )
 
     def test_docs_rewrite_updates_every_quotation(self):
         component = next(c for c in versions.COMPONENTS if c.key == "t3")
