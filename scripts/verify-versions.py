@@ -32,14 +32,18 @@ def main() -> int:
 
     files = addon_versions.read_surfaces(ROOT)
     version = addon_versions.read_config_version(files[addon_versions.CONFIG])
-    components = ", ".join(component.label for component in addon_versions.COMPONENTS)
-    tailscale = addon_versions.read_args(files[addon_versions.DOCKERFILE])[
-        addon_versions.TAILSCALE_ARG
-    ]
-    print(
-        f"Release metadata OK: {version} with {components}; "
-        f"Tailscale {tailscale} (manual pin)."
+    args = addon_versions.read_args(files[addon_versions.DOCKERFILE])
+    swept = ", ".join(
+        component.label for component in addon_versions.swept_components()
     )
+    manual = ", ".join(
+        f"{component.label} {args[component.arg]}"
+        for component in addon_versions.manual_pin_components()
+    )
+    summary = f"Release metadata OK: {version} with {swept}"
+    if manual:
+        summary += f"; manual pins: {manual}"
+    print(summary + ".")
     return 0
 
 

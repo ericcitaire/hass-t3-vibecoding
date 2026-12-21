@@ -6,9 +6,11 @@ from __future__ import annotations
 import contextlib
 import io
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from importlib import util
 from pathlib import Path
 
@@ -34,6 +36,192 @@ gate = load_script("verify-changelog")
 addon_info = load_script("addon-info")
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def component(key: str) -> versions.Component:
+    return next(item for item in versions.COMPONENTS if item.key == key)
+
+
+class CatalogueTest(unittest.TestCase):
+    def test_catalogue_has_five_swept_components_and_a_manual_tailscale_pin(self):
+        by_key = {item.key: item for item in versions.COMPONENTS}
+        self.assertEqual(
+            set(by_key), {"opencode", "t3", "claude", "codex", "copilot", "tailscale"}
+        )
+        for key in ("opencode", "t3", "claude", "codex", "copilot"):
+            with self.subTest(key=key):
+                self.assertEqual(by_key[key].sweep_mode, versions.SWEEP_MODE_SWEPT)
+                self.assertTrue(by_key[key].package)
+                self.assertTrue(by_key[key].datasource)
+                self.assertTrue(by_key[key].release_url)
+        tailscale = by_key["tailscale"]
+        self.assertEqual(tailscale.sweep_mode, versions.SWEEP_MODE_MANUAL_PIN)
+        self.assertEqual(tailscale.arg, "TAILSCALE_VERSION")
+        self.assertEqual(tailscale.docs_patterns, (r"`tailscale` (v?\d+\.\d+\.\d+)",))
+
+    def test_every_catalogue_entry_declares_its_stamp_key(self):
+        self.assertEqual(
+            {item.key: item.stamp_key for item in versions.COMPONENTS},
+            {
+                "opencode": "opencode",
+                "t3": "t3",
+                "claude": "claude",
+                "codex": "codex",
+                "copilot": "copilot",
+                "tailscale": "tailscale",
+            },
+        )
+
+    def test_catalogue_identities_are_unique(self):
+        self.assertEqual(versions.validate_components(versions.COMPONENTS), [])
+        keys = [item.key for item in versions.COMPONENTS]
+        args = [item.arg for item in versions.COMPONENTS]
+        stamp_keys = [item.stamp_key for item in versions.COMPONENTS]
+        patterns = [
+            pattern
+            for item in versions.COMPONENTS
+            for pattern in item.docs_patterns
+        ]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(len(args), len(set(args)))
+        self.assertEqual(len(stamp_keys), len(set(stamp_keys)))
+        self.assertEqual(len(patterns), len(set(patterns)))
+
+    def test_swept_and_manual_helpers_follow_the_catalogue_modes(self):
+        self.assertEqual(
+            [item.key for item in versions.swept_components()],
+            ["opencode", "t3", "claude", "codex", "copilot"],
+        )
+        self.assertEqual(
+            [item.key for item in versions.manual_pin_components()],
+            ["tailscale"],
+        )
+
+    def test_unknown_sweep_mode_is_rejected(self):
+        for mode in ("auto", "", None):
+            with self.subTest(mode=mode):
+                broken = replace(component("t3"), sweep_mode=mode)
+                errors = versions.validate_components([broken])
+                self.assertTrue(
+                    any("unknown sweep mode" in error for error in errors), errors
+                )
+
+    def test_incomplete_component_is_rejected(self):
+        for field, value in (
+            ("key", ""),
+            ("label", ""),
+            ("short", ""),
+            ("arg", ""),
+            ("stamp_key", ""),
+            ("stamp_key", None),
+            ("docs_patterns", ()),
+        ):
+            with self.subTest(field=field):
+                broken = replace(component("t3"), **{field: value})
+                errors = versions.validate_components([broken])
+                self.assertTrue(
+                    any(
+                        "missing" in error or "no documentation" in error
+                        for error in errors
+                    ),
+                    errors,
+                )
+        with self.subTest("manual pin required fields"):
+            broken = replace(component("tailscale"), docs_patterns=())
+            errors = versions.validate_components([broken])
+            self.assertTrue(
+                any("no documentation pattern" in error for error in errors), errors
+            )
+
+    def test_swept_entries_require_valid_sweep_fields(self):
+        cases = (
+            ({"package": None}, "missing package"),
+            ({"package": ""}, "missing package"),
+            ({"datasource": None}, "invalid datasource"),
+            ({"datasource": "pypi"}, "invalid datasource"),
+            ({"release_url": None}, "missing release_url"),
+            ({"release_url": ""}, "missing release_url"),
+            (
+                {"release_url": "https://example.com/{missing}"},
+                "invalid release_url",
+            ),
+            (
+                {"release_url": "https://example.com/{latest"},
+                "invalid release_url",
+            ),
+        )
+        for changes, expected in cases:
+            with self.subTest(changes=changes):
+                broken = replace(component("t3"), **changes)
+                errors = versions.validate_components([broken])
+                self.assertTrue(
+                    any(expected in error for error in errors), errors
+                )
+
+    def test_duplicate_catalogue_identities_are_rejected(self):
+        base = component("t3")
+        other_pattern = (r"`other` (v?\d+\.\d+\.\d+)",)
+        cases = (
+            (
+                "duplicate component key",
+                replace(base, arg="OTHER_VERSION", docs_patterns=other_pattern),
+            ),
+            (
+                "duplicate build arg",
+                replace(base, key="other", docs_patterns=other_pattern),
+            ),
+            (
+                "duplicate documentation pattern",
+                replace(base, key="other", arg="OTHER_VERSION"),
+            ),
+            (
+                "duplicate stamp key 't3'",
+                replace(
+                    base,
+                    key="other",
+                    arg="OTHER_VERSION",
+                    docs_patterns=other_pattern,
+                ),
+            ),
+        )
+        for expected, duplicate in cases:
+            with self.subTest(expected=expected):
+                errors = versions.validate_components([base, duplicate])
+                self.assertTrue(
+                    any(expected in error for error in errors), errors
+                )
+
+    def test_component_stamp_key_cannot_use_the_reserved_addon_key(self):
+        broken = replace(component("t3"), stamp_key="addon")
+        errors = versions.validate_components([broken])
+        self.assertTrue(
+            any(
+                "t3" in error and "addon" in error and "reserved" in error
+                for error in errors
+            ),
+            errors,
+        )
+
+    def test_check_files_rejects_a_malformed_catalogue(self):
+        files = versions.read_surfaces(ROOT)
+        broken = (replace(component("t3"), sweep_mode="nightly"),)
+        errors = versions.check_files(files, components=broken)
+        self.assertTrue(
+            any("unknown sweep mode" in error for error in errors), errors
+        )
+
+
+class ArchitectureDecisionTest(unittest.TestCase):
+    def test_adr_0005_matches_the_catalogue_and_manual_tailscale_pin(self):
+        text = (
+            ROOT / "docs" / "adr" / "0005-scheduled-dependency-sweep.md"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("POWERLEVEL10K_VERSION", text)
+        self.assertIn("release catalogue", text)
+        self.assertIn("manual pin", text)
+        self.assertIn("versions.json", text)
+        self.assertIn("weekly", text)
+        self.assertIn("chore/dependency-sweep", text)
 
 
 class VersionMathTest(unittest.TestCase):
@@ -82,21 +270,19 @@ class SurfacesTest(unittest.TestCase):
         self.assertTrue(any("T3 Code quotes" in error for error in errors))
 
     def test_docs_must_quote_the_tailscale_pin(self):
-        pinned = versions.read_args(self.files[versions.DOCKERFILE])[
-            versions.TAILSCALE_ARG
-        ]
+        tailscale = component("tailscale")
+        pinned = versions.read_args(self.files[versions.DOCKERFILE])[tailscale.arg]
         stale = dict(self.files)
-        stale[versions.DOCS] = self.files[versions.DOCS].replace(
-            f"`tailscale` {pinned}", "`tailscale` 0.0.9", 1
+        stale[versions.DOCS] = versions.rewrite_docs_versions(
+            self.files[versions.DOCS], tailscale, pinned, "0.0.9"
         )
         self.assertNotEqual(stale[versions.DOCS], self.files[versions.DOCS])
         errors = versions.check_files(stale)
         self.assertTrue(any("Tailscale quotes" in error for error in errors))
 
     def test_missing_tailscale_docs_quote_is_an_error(self):
-        pinned = versions.read_args(self.files[versions.DOCKERFILE])[
-            versions.TAILSCALE_ARG
-        ]
+        tailscale = component("tailscale")
+        pinned = versions.read_args(self.files[versions.DOCKERFILE])[tailscale.arg]
         stale = dict(self.files)
         stale[versions.DOCS] = self.files[versions.DOCS].replace(
             f"`tailscale` {pinned}", "`tailscale`", 1
@@ -108,10 +294,11 @@ class SurfacesTest(unittest.TestCase):
         )
 
     def test_missing_tailscale_build_arg_is_an_error(self):
+        tailscale = component("tailscale")
         line = next(
             line
             for line in self.files[versions.DOCKERFILE].splitlines(keepends=True)
-            if line.startswith(f"ARG {versions.TAILSCALE_ARG}=")
+            if line.startswith(f"ARG {tailscale.arg}=")
         )
         stale = dict(self.files)
         stale[versions.DOCKERFILE] = self.files[versions.DOCKERFILE].replace(
@@ -120,9 +307,39 @@ class SurfacesTest(unittest.TestCase):
         errors = versions.check_files(stale)
         self.assertTrue(
             any(
-                f"ARG {versions.TAILSCALE_ARG} is missing" in error
+                f"ARG {tailscale.arg} is missing" in error
                 for error in errors
             )
+        )
+
+    def test_missing_swept_build_arg_is_an_error(self):
+        t3 = component("t3")
+        line = next(
+            line
+            for line in self.files[versions.DOCKERFILE].splitlines(keepends=True)
+            if line.startswith(f"ARG {t3.arg}=")
+        )
+        stale = dict(self.files)
+        stale[versions.DOCKERFILE] = self.files[versions.DOCKERFILE].replace(
+            line, "", 1
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(f"ARG {t3.arg} is missing" in error for error in errors), errors
+        )
+
+    def test_missing_swept_docs_quote_is_an_error(self):
+        t3 = component("t3")
+        pinned = versions.read_args(self.files[versions.DOCKERFILE])[t3.arg]
+        stale = dict(self.files)
+        stale[versions.DOCS] = self.files[versions.DOCS].replace(
+            f"`t3` {pinned}", "`t3`", 1
+        )
+        self.assertNotEqual(stale[versions.DOCS], self.files[versions.DOCS])
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(f"no version quoted for {t3.label}" in error for error in errors),
+            errors,
         )
 
     def test_placeholders_block_a_release(self):
@@ -141,6 +358,197 @@ class SurfacesTest(unittest.TestCase):
         )
         errors = versions.check_files(broken)
         self.assertTrue(any("must decrease" in error for error in errors))
+
+    def test_dockerfile_stamp_covers_every_catalogue_component_and_addon(self):
+        dockerfile = self.files[versions.DOCKERFILE]
+        for item in versions.COMPONENTS:
+            with self.subTest(component=item.key):
+                self.assertIn(
+                    f'--arg {item.stamp_key} "${{{item.arg}}}"', dockerfile
+                )
+                self.assertIn(f"{item.stamp_key}: ${item.stamp_key}", dockerfile)
+        self.assertIn('--arg addon "${BUILD_VERSION}"', dockerfile)
+        self.assertIn("addon: $addon", dockerfile)
+        self.assertIn("chmod 644 /etc/t3-vibecoding/versions.json", dockerfile)
+
+    def test_build_stamp_and_startup_reads_match_the_catalogue(self):
+        self.assertEqual(
+            versions.check_stamp(
+                self.files[versions.DOCKERFILE], versions.COMPONENTS
+            ),
+            [],
+        )
+        self.assertEqual(
+            versions.check_startup(self.files[versions.STARTUP], versions.COMPONENTS),
+            [],
+        )
+        self.assertEqual(
+            set(versions.startup_log_keys(self.files[versions.STARTUP])),
+            {item.stamp_key for item in versions.COMPONENTS},
+        )
+
+    def test_stamp_must_contain_every_catalogue_key(self):
+        claude = component("claude")
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            f'      --arg {claude.stamp_key} "${{{claude.arg}}}" \\\n', "", 1
+        )
+        dockerfile = dockerfile.replace(
+            f"{claude.stamp_key}: ${claude.stamp_key}, ", "", 1
+        )
+        stale[versions.DOCKERFILE] = dockerfile
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(
+                claude.stamp_key in error and "missing" in error
+                for error in errors
+            ),
+            errors,
+        )
+
+    def test_stamp_must_not_add_an_unknown_key(self):
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            '      --arg addon "${BUILD_VERSION}" \\\n',
+            '      --arg extra "${T3_VERSION}" \\\n'
+            '      --arg addon "${BUILD_VERSION}" \\\n',
+            1,
+        )
+        dockerfile = dockerfile.replace(
+            "addon: $addon}", "extra: $extra, addon: $addon}", 1
+        )
+        stale[versions.DOCKERFILE] = dockerfile
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("extra" in error and "unknown" in error for error in errors),
+            errors,
+        )
+
+    def test_stamp_must_not_rename_a_catalogue_key(self):
+        claude = component("claude")
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            f'--arg {claude.stamp_key} "${{{claude.arg}}}"',
+            f'--arg claude_cli "${{{claude.arg}}}"',
+            1,
+        )
+        dockerfile = dockerfile.replace(
+            f"{claude.stamp_key}: ${claude.stamp_key}",
+            "claude_cli: $claude_cli",
+            1,
+        )
+        stale[versions.DOCKERFILE] = dockerfile
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(claude.stamp_key in error for error in errors), errors
+        )
+        self.assertTrue(
+            any("claude_cli" in error for error in errors), errors
+        )
+
+    def test_stamp_key_must_be_bound_to_its_own_build_arg(self):
+        claude = component("claude")
+        codex = component("codex")
+        stale = dict(self.files)
+        stale[versions.DOCKERFILE] = self.files[versions.DOCKERFILE].replace(
+            f'--arg {claude.stamp_key} "${{{claude.arg}}}"',
+            f'--arg {claude.stamp_key} "${{{codex.arg}}}"',
+            1,
+        )
+        self.assertNotEqual(
+            stale[versions.DOCKERFILE], self.files[versions.DOCKERFILE]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(
+                claude.stamp_key in error
+                and codex.arg in error
+                and claude.arg in error
+                for error in errors
+            ),
+            errors,
+        )
+
+    def test_stamp_must_carry_the_addon_key(self):
+        stale = dict(self.files)
+        dockerfile = self.files[versions.DOCKERFILE]
+        dockerfile = dockerfile.replace(
+            '      --arg addon "${BUILD_VERSION}" \\\n', "", 1
+        )
+        dockerfile = dockerfile.replace("addon: $addon", "", 1)
+        stale[versions.DOCKERFILE] = dockerfile
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("addon" in error and "missing" in error for error in errors),
+            errors,
+        )
+
+    def test_startup_must_read_every_catalogue_stamp_key(self):
+        stale = dict(self.files)
+        line = (
+            "    tailscale_version=\"$(jq -r '.tailscale // \"unknown\"' "
+            "\"${VERSIONS_FILE}\")\"\n"
+        )
+        self.assertIn(line, self.files[versions.STARTUP])
+        stale[versions.STARTUP] = self.files[versions.STARTUP].replace(
+            line, "", 1
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any(
+                "tailscale" in error and "missing" in error for error in errors
+            ),
+            errors,
+        )
+
+    def test_startup_must_not_read_an_unknown_stamp_key(self):
+        stale = dict(self.files)
+        line = (
+            "    tailscale_version=\"$(jq -r '.tailscale // \"unknown\"' "
+            "\"${VERSIONS_FILE}\")\"\n"
+        )
+        stale[versions.STARTUP] = self.files[versions.STARTUP].replace(
+            line,
+            line
+            + "    extra_version=\"$(jq -r '.extra // \"unknown\"' "
+            "\"${VERSIONS_FILE}\")\"\n",
+            1,
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("extra" in error and "unknown" in error for error in errors),
+            errors,
+        )
+
+    def test_startup_must_not_rename_a_catalogue_stamp_key(self):
+        stale = dict(self.files)
+        stale[versions.STARTUP] = self.files[versions.STARTUP].replace(
+            ".tailscale //", ".tail //", 1
+        )
+        self.assertNotEqual(
+            stale[versions.STARTUP], self.files[versions.STARTUP]
+        )
+        errors = versions.check_files(stale)
+        self.assertTrue(
+            any("tailscale" in error and "missing" in error for error in errors),
+            errors,
+        )
+        self.assertTrue(
+            any("'tail'" in error and "unknown" in error for error in errors),
+            errors,
+        )
 
     def test_docs_rewrite_updates_every_quotation(self):
         component = next(c for c in versions.COMPONENTS if c.key == "t3")
@@ -419,6 +827,74 @@ class PrepareTest(unittest.TestCase):
         self.assertTrue(payload["prepared"])
         self.assertEqual(read(versions.CONFIG, self.root), before)
 
+    def test_manual_pin_is_not_resolved_measured_or_released(self):
+        swept_keys = [item.key for item in versions.swept_components()]
+        resolved: list[str] = []
+
+        def resolve(item: versions.Component) -> str:
+            resolved.append(item.key)
+            if item.sweep_mode == versions.SWEEP_MODE_MANUAL_PIN:
+                raise AssertionError(f"manual pin {item.key} was resolved")
+            return self.pinned(item)
+
+        payload = sweep.prepare(
+            self.root,
+            force=False,
+            guard_days=None,
+            resolve=resolve,
+            dry_run=False,
+        )
+        self.assertFalse(payload["prepared"])
+        self.assertEqual(resolved, swept_keys)
+        self.assertEqual(
+            [row["key"] for row in payload["components"]],
+            swept_keys,
+        )
+
+    def test_swept_release_never_touches_the_manual_pin(self):
+        swept_keys = [item.key for item in versions.swept_components()]
+        resolved: list[str] = []
+
+        def resolve(item: versions.Component) -> str:
+            resolved.append(item.key)
+            if item.sweep_mode == versions.SWEEP_MODE_MANUAL_PIN:
+                raise AssertionError(f"manual pin {item.key} was resolved")
+            if item.key == "opencode":
+                return self.next_upstream("opencode", "patch")
+            return self.pinned(item)
+
+        tailscale = component("tailscale")
+        before = versions.read_surfaces(self.root)
+        payload = sweep.prepare(
+            self.root,
+            force=False,
+            guard_days=None,
+            resolve=resolve,
+            dry_run=False,
+        )
+
+        self.assertTrue(payload["prepared"])
+        self.assertEqual(resolved, swept_keys)
+        self.assertEqual(payload["drift"], ["opencode"])
+        self.assertEqual(
+            [row["key"] for row in payload["components"]],
+            swept_keys,
+        )
+        files = versions.read_surfaces(self.root)
+        self.assertEqual(versions.check_files(files), [])
+        self.assertEqual(
+            versions.read_args(files[versions.DOCKERFILE])[tailscale.arg],
+            versions.read_args(before[versions.DOCKERFILE])[tailscale.arg],
+        )
+        self.assertEqual(
+            versions.docs_versions(files[versions.DOCS])["tailscale"],
+            versions.docs_versions(before[versions.DOCS])["tailscale"],
+        )
+        entry = versions.top_entry(files[versions.CHANGELOG])
+        self.assertNotIn("Tailscale", entry)
+        self.assertNotIn("Tailscale", str(payload["commit_message"]))
+        self.assertNotIn("Tailscale", str(payload["pr_body"]))
+
 
 class MeasureTest(unittest.TestCase):
     def test_measure_reports_drift_per_component(self):
@@ -434,6 +910,42 @@ class MeasureTest(unittest.TestCase):
         bumps = {row["key"]: row["bump"] for row in rows}
         self.assertEqual(bumps["opencode"], "patch")
         self.assertEqual(bumps["t3"], "none")
+
+    def test_measure_only_measures_swept_components(self):
+        dockerfile = read(versions.DOCKERFILE, ROOT)
+        pinned = versions.read_args(dockerfile)
+        resolved: list[str] = []
+
+        def resolve(item: versions.Component) -> str:
+            resolved.append(item.key)
+            if item.sweep_mode == versions.SWEEP_MODE_MANUAL_PIN:
+                raise AssertionError(f"manual pin {item.key} was resolved")
+            return pinned[item.arg]
+
+        rows = sweep.measure(dockerfile, resolve)
+        swept_keys = [item.key for item in versions.swept_components()]
+        self.assertEqual([row["key"] for row in rows], swept_keys)
+        self.assertEqual(resolved, swept_keys)
+
+
+class VerifyVersionsTest(unittest.TestCase):
+    def test_reports_swept_components_and_manual_pins(self):
+        completed = subprocess.run(
+            [sys.executable, str(SCRIPTS / "verify-versions.py")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        output = completed.stdout
+        version = versions.read_config_version(read(versions.CONFIG, ROOT))
+        self.assertIn(f"Release metadata OK: {version}", output)
+        for item in versions.swept_components():
+            self.assertIn(item.label, output)
+        tailscale = component("tailscale")
+        pinned = versions.read_args(read(versions.DOCKERFILE, ROOT))[tailscale.arg]
+        self.assertIn(f"{tailscale.label} {pinned}", output)
+        self.assertIn("manual pin", output)
 
 
 class AddonInfoTest(unittest.TestCase):

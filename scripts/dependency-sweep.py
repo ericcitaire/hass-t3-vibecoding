@@ -142,11 +142,11 @@ def base_image(token: str | None = None) -> dict[str, str | None]:
 def measure(
     dockerfile: str, resolve: Callable[[versions.Component], str]
 ) -> list[dict[str, str]]:
-    """Compare each pinned component with what upstream publishes."""
+    """Compare each swept component with what upstream publishes."""
 
     pinned = versions.read_args(dockerfile)
     rows: list[dict[str, str]] = []
-    for component in versions.COMPONENTS:
+    for component in versions.swept_components():
         current = pinned.get(component.arg)
         if current is None:
             raise SystemExit(f"{versions.DOCKERFILE}: ARG {component.arg} is missing")
@@ -194,7 +194,9 @@ def render_table(rows: list[dict[str, str]]) -> str:
 def release_notes(rows: list[dict[str, str]]) -> list[str]:
     notes = []
     for row in rows:
-        component = next(c for c in versions.COMPONENTS if c.key == row["key"])
+        component = next(
+            c for c in versions.swept_components() if c.key == row["key"]
+        )
         notes.append(
             f"- [{row['label']} {row['latest']}]({component.url(row['current'], row['latest'])})"
         )
@@ -273,7 +275,9 @@ def commit_message(
         return f"chore(addon): release {version} (package refresh)"
     names = []
     for row in drifted:
-        component = next(c for c in versions.COMPONENTS if c.key == row["key"])
+        component = next(
+            c for c in versions.swept_components() if c.key == row["key"]
+        )
         names.append(f"{component.short} {row['latest']}")
     return f"chore(addon): release {version} with " + " and ".join(names)
 
@@ -346,7 +350,9 @@ def prepare(
     dockerfile = surfaces[versions.DOCKERFILE]
     docs = surfaces[versions.DOCS]
     for row in drifted:
-        component = next(c for c in versions.COMPONENTS if c.key == row["key"])
+        component = next(
+            c for c in versions.swept_components() if c.key == row["key"]
+        )
         dockerfile = versions.write_arg(dockerfile, component.arg, row["latest"])
         docs = versions.rewrite_docs_versions(
             docs, component, row["current"], row["latest"]
@@ -354,7 +360,7 @@ def prepare(
 
     bullets = [
         versions.release_bullet(
-            next(c for c in versions.COMPONENTS if c.key == row["key"]),
+            next(c for c in versions.swept_components() if c.key == row["key"]),
             row["current"],
             row["latest"],
         )
@@ -370,6 +376,7 @@ def prepare(
             surfaces[versions.CHANGELOG], version, bullets
         ),
         versions.DOCS: docs,
+        versions.STARTUP: surfaces[versions.STARTUP],
     }
 
     errors = versions.check_files(files)

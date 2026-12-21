@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from textwrap import fill
@@ -34,12 +34,17 @@ DOCKERFILE = f"{ADDON_DIR}/Dockerfile"
 CONFIG = f"{ADDON_DIR}/config.yaml"
 CHANGELOG = f"{ADDON_DIR}/CHANGELOG.md"
 DOCS = f"{ADDON_DIR}/DOCS.md"
+STARTUP = f"{ADDON_DIR}/lib/startup.sh"
 
 SURFACES = (DOCKERFILE, CONFIG, CHANGELOG, DOCS)
-TAILSCALE_ARG = "TAILSCALE_VERSION"
+VERIFICATION_FILES = (*SURFACES, STARTUP)
+SWEEP_MODE_SWEPT = "swept"
+SWEEP_MODE_MANUAL_PIN = "manual pin"
+SWEEP_MODES = (SWEEP_MODE_SWEPT, SWEEP_MODE_MANUAL_PIN)
+DATASOURCES = ("npm", "github-tags")
+RESERVED_STAMP_KEYS = ("addon",)
 
 _VERSION = r"v?\d+\.\d+\.\d+"
-_TAILSCALE_DOCS_VERSION = re.compile(rf"`tailscale` ({_VERSION})")
 _VERSION_LINE = re.compile(r"^version:\s*\"(?P<version>[^\"]+)\"\s*$", re.MULTILINE)
 _CHANGELOG_HEADING = re.compile(
     r"^## (?P<version>\d+\.\d+\.\d+)[ \t]*$", re.MULTILINE
@@ -64,12 +69,16 @@ class Component:
     label: str
     short: str
     arg: str
-    package: str
-    datasource: str
+    stamp_key: str
     docs_patterns: tuple[str, ...]
-    release_url: str
+    sweep_mode: str
+    package: str | None = None
+    datasource: str | None = None
+    release_url: str | None = None
 
     def url(self, previous: str, latest: str) -> str:
+        if self.release_url is None:
+            raise ValueError(f"{self.label} has no release URL (manual pin)")
         return self.release_url.format(
             package=self.package, previous=previous, latest=latest
         )
@@ -81,52 +90,195 @@ COMPONENTS: tuple[Component, ...] = (
         label="OpenCode CLI",
         short="OpenCode",
         arg="OPENCODE_VERSION",
+        stamp_key="opencode",
         package="@opencode/cli",
         datasource="npm",
         docs_patterns=(rf"`@opencode/cli` ({_VERSION})",),
         release_url="https://www.npmjs.com/package/{package}/v/{latest}",
+        sweep_mode=SWEEP_MODE_SWEPT,
     ),
     Component(
         key="t3",
         label="T3 Code",
         short="T3",
         arg="T3_VERSION",
+        stamp_key="t3",
         package="t3",
         datasource="npm",
         docs_patterns=(rf"`t3` ({_VERSION})",),
         release_url="https://www.npmjs.com/package/{package}/v/{latest}",
+        sweep_mode=SWEEP_MODE_SWEPT,
     ),
     Component(
         key="claude",
         label="Claude Code",
         short="Claude Code",
         arg="CLAUDE_CODE_VERSION",
+        stamp_key="claude",
         package="@anthropic-ai/claude-code",
         datasource="npm",
         docs_patterns=(rf"`@anthropic-ai/claude-code` ({_VERSION})",),
         release_url="https://www.npmjs.com/package/{package}/v/{latest}",
+        sweep_mode=SWEEP_MODE_SWEPT,
     ),
     Component(
         key="codex",
         label="OpenAI Codex CLI",
         short="Codex",
         arg="CODEX_VERSION",
+        stamp_key="codex",
         package="@openai/codex",
         datasource="npm",
         docs_patterns=(rf"`@openai/codex` ({_VERSION})",),
         release_url="https://www.npmjs.com/package/{package}/v/{latest}",
+        sweep_mode=SWEEP_MODE_SWEPT,
     ),
     Component(
         key="copilot",
         label="GitHub Copilot CLI",
         short="Copilot",
         arg="COPILOT_VERSION",
+        stamp_key="copilot",
         package="@github/copilot",
         datasource="npm",
         docs_patterns=(rf"`@github/copilot` ({_VERSION})",),
         release_url="https://www.npmjs.com/package/{package}/v/{latest}",
+        sweep_mode=SWEEP_MODE_SWEPT,
+    ),
+    Component(
+        key="tailscale",
+        label="Tailscale",
+        short="Tailscale",
+        arg="TAILSCALE_VERSION",
+        stamp_key="tailscale",
+        docs_patterns=(rf"`tailscale` ({_VERSION})",),
+        sweep_mode=SWEEP_MODE_MANUAL_PIN,
     ),
 )
+
+
+def validate_components(components: Sequence[Component]) -> list[str]:
+    """Reject malformed catalogue entries before they can bypass checks."""
+
+    errors: list[str] = []
+    seen_keys: set[str] = set()
+    seen_args: set[str] = set()
+    seen_stamp_keys: dict[str, str] = {}
+    seen_patterns: dict[str, str] = {}
+    for index, item in enumerate(components, start=1):
+        name = item.key or item.arg or f"entry {index}"
+        for field in ("key", "label", "short", "arg", "stamp_key"):
+            value = getattr(item, field)
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"catalogue: component {name!r} is missing {field}")
+        if not item.docs_patterns:
+            errors.append(
+                f"catalogue: component {name!r} has no documentation pattern"
+            )
+        for pattern in item.docs_patterns:
+            if not isinstance(pattern, str) or not pattern:
+                errors.append(
+                    f"catalogue: component {name!r} has an empty documentation pattern"
+                )
+                continue
+            try:
+                compiled = re.compile(pattern)
+            except re.error as error:
+                errors.append(
+                    f"catalogue: component {name!r} has invalid documentation "
+                    f"pattern {pattern!r}: {error}"
+                )
+                continue
+            if compiled.groups < 1:
+                errors.append(
+                    f"catalogue: component {name!r} documentation pattern "
+                    f"{pattern!r} has no version capture group"
+                )
+            if pattern in seen_patterns:
+                errors.append(
+                    f"catalogue: duplicate documentation pattern {pattern!r} "
+                    f"(components {seen_patterns[pattern]!r} and {name!r})"
+                )
+            else:
+                seen_patterns[pattern] = name
+        if item.key:
+            if item.key in seen_keys:
+                errors.append(f"catalogue: duplicate component key {item.key!r}")
+            else:
+                seen_keys.add(item.key)
+        if item.arg:
+            if item.arg in seen_args:
+                errors.append(f"catalogue: duplicate build arg {item.arg!r}")
+            else:
+                seen_args.add(item.arg)
+        if isinstance(item.stamp_key, str) and item.stamp_key:
+            if item.stamp_key in RESERVED_STAMP_KEYS:
+                errors.append(
+                    f"catalogue: component {name!r} stamp key "
+                    f"{item.stamp_key!r} is reserved"
+                )
+            elif item.stamp_key in seen_stamp_keys:
+                errors.append(
+                    f"catalogue: duplicate stamp key {item.stamp_key!r} on "
+                    f"component {name!r} (already used by "
+                    f"{seen_stamp_keys[item.stamp_key]!r})"
+                )
+            else:
+                seen_stamp_keys[item.stamp_key] = name
+        if item.sweep_mode not in SWEEP_MODES:
+            errors.append(
+                f"catalogue: component {name!r} has unknown sweep mode "
+                f"{item.sweep_mode!r}"
+            )
+            continue
+        if item.sweep_mode == SWEEP_MODE_SWEPT:
+            if not item.package:
+                errors.append(
+                    f"catalogue: swept component {name!r} is missing package"
+                )
+            if item.datasource not in DATASOURCES:
+                errors.append(
+                    f"catalogue: swept component {name!r} has invalid datasource "
+                    f"{item.datasource!r}"
+                )
+            if not item.release_url:
+                errors.append(
+                    f"catalogue: swept component {name!r} is missing release_url"
+                )
+            else:
+                try:
+                    item.release_url.format(
+                        package=item.package or "",
+                        previous="1.0.0",
+                        latest="1.0.1",
+                    )
+                except (KeyError, IndexError, ValueError) as error:
+                    errors.append(
+                        f"catalogue: swept component {name!r} has invalid "
+                        f"release_url {item.release_url!r}: {error}"
+                    )
+    return errors
+
+
+_CATALOGUE_ERRORS = validate_components(COMPONENTS)
+if _CATALOGUE_ERRORS:
+    raise ValueError(
+        "invalid component catalogue:\n  - " + "\n  - ".join(_CATALOGUE_ERRORS)
+    )
+
+
+def swept_components(
+    components: Sequence[Component] = COMPONENTS,
+) -> tuple[Component, ...]:
+    return tuple(item for item in components if item.sweep_mode == SWEEP_MODE_SWEPT)
+
+
+def manual_pin_components(
+    components: Sequence[Component] = COMPONENTS,
+) -> tuple[Component, ...]:
+    return tuple(
+        item for item in components if item.sweep_mode == SWEEP_MODE_MANUAL_PIN
+    )
 
 
 # ---------------------------------------------------------------- versions
@@ -223,22 +375,18 @@ def read_image(text: str) -> str:
 # ------------------------------------------------------------------- DOCS
 
 
-def docs_versions(text: str) -> dict[str, set[str]]:
+def docs_versions(
+    text: str, components: Sequence[Component] = COMPONENTS
+) -> dict[str, set[str]]:
     """Return the versions quoted in DOCS.md, per component key."""
 
     found: dict[str, set[str]] = {}
-    for component in COMPONENTS:
+    for component in components:
         values: set[str] = set()
         for pattern in component.docs_patterns:
             values.update(match.group(1) for match in re.finditer(pattern, text))
         found[component.key] = values
     return found
-
-
-def docs_tailscale_versions(text: str) -> set[str]:
-    """Return the versions quoted for the manually pinned Tailscale arg."""
-
-    return {match.group(1) for match in _TAILSCALE_DOCS_VERSION.finditer(text)}
 
 
 def rewrite_docs_versions(text: str, component: Component, previous: str, latest: str) -> str:
@@ -402,7 +550,10 @@ REFRESH_BULLET = (
 
 
 def read_surfaces(root: Path) -> dict[str, str]:
-    return {path: (root / path).read_text(encoding="utf-8") for path in SURFACES}
+    return {
+        path: (root / path).read_text(encoding="utf-8")
+        for path in VERIFICATION_FILES
+    }
 
 
 def check_unreleased(text: str) -> list[str]:
@@ -458,10 +609,137 @@ def check_unreleased(text: str) -> list[str]:
     return errors
 
 
-def check_files(files: Mapping[str, str]) -> list[str]:
-    """Return every incoherence between the release surfaces."""
+_STAMP_COMMAND = re.compile(
+    r"jq\s+-n(?P<body>.*?)>\s*/etc/t3-vibecoding/versions\.json",
+    re.DOTALL,
+)
+_STAMP_ARG = re.compile(
+    r"--arg\s+(?P<key>[A-Za-z0-9_]+)\s+\"\$\{(?P<arg>[A-Z0-9_]+)\}\""
+)
+_STAMP_PAIR = re.compile(
+    r"(?P<key>[A-Za-z0-9_]+)\s*:\s*\$(?P<variable>[A-Za-z0-9_]+)"
+)
+_STARTUP_FUNCTION = re.compile(
+    r"^startup_log_versions\(\)\s*\{(?P<body>.*?)^\}",
+    re.MULTILINE | re.DOTALL,
+)
+_STARTUP_READ = re.compile(
+    r"""jq\s+-r\s+['"]\.(?P<key>[A-Za-z0-9_]+)"""
+)
+
+
+def _stamp_bindings(text: str) -> dict[str, str]:
+    """Map each key emitted in versions.json to the build arg it reads."""
+
+    match = _STAMP_COMMAND.search(text)
+    if match is None:
+        raise ValueError(f"{DOCKERFILE}: no versions.json stamp found")
+    body = match.group("body")
+    declared: dict[str, str] = {}
+    for binding in _STAMP_ARG.finditer(body):
+        key = binding.group("key")
+        if key in declared:
+            raise ValueError(
+                f"{DOCKERFILE}: versions.json stamp declares {key!r} more than once"
+            )
+        declared[key] = binding.group("arg")
+    emitted: dict[str, str] = {}
+    for pair in _STAMP_PAIR.finditer(body):
+        key = pair.group("key")
+        variable = pair.group("variable")
+        if key in emitted:
+            raise ValueError(
+                f"{DOCKERFILE}: versions.json stamp emits {key!r} more than once"
+            )
+        if variable not in declared:
+            raise ValueError(
+                f"{DOCKERFILE}: versions.json stamp key {key!r} uses "
+                f"undeclared variable ${variable}"
+            )
+        emitted[key] = declared[variable]
+    if not emitted:
+        raise ValueError(f"{DOCKERFILE}: versions.json stamp emits no keys")
+    return emitted
+
+
+def startup_log_keys(text: str) -> list[str]:
+    """Return the versions.json keys read by startup version logging."""
+
+    match = _STARTUP_FUNCTION.search(text)
+    if match is None:
+        raise ValueError(f"{STARTUP}: no startup_log_versions function found")
+    return [key.group("key") for key in _STARTUP_READ.finditer(match.group("body"))]
+
+
+def check_stamp(text: str, components: Sequence[Component]) -> list[str]:
+    """Check the Dockerfile versions.json stamp against the catalogue."""
+
+    try:
+        bindings = _stamp_bindings(text)
+    except ValueError as error:
+        return [str(error)]
 
     errors: list[str] = []
+    expected_keys = {component.stamp_key for component in components}
+    for component in components:
+        key = component.stamp_key
+        if key not in bindings:
+            errors.append(
+                f"{DOCKERFILE}: versions.json stamp is missing key {key!r} "
+                f"for {component.label}"
+            )
+        elif bindings[key] != component.arg:
+            errors.append(
+                f"{DOCKERFILE}: versions.json stamp key {key!r} is bound to "
+                f"ARG {bindings[key]}, expected {component.arg}"
+            )
+    if "addon" not in bindings:
+        errors.append(f"{DOCKERFILE}: versions.json stamp is missing key 'addon'")
+    elif bindings["addon"] != "BUILD_VERSION":
+        errors.append(
+            f"{DOCKERFILE}: versions.json stamp key 'addon' is bound to "
+            f"ARG {bindings['addon']}, expected BUILD_VERSION"
+        )
+    for key in sorted(bindings):
+        if key != "addon" and key not in expected_keys:
+            errors.append(
+                f"{DOCKERFILE}: versions.json stamp has unknown key {key!r}"
+            )
+    return errors
+
+
+def check_startup(text: str, components: Sequence[Component]) -> list[str]:
+    """Check that startup version logging reads every catalogue stamp key."""
+
+    try:
+        keys = startup_log_keys(text)
+    except ValueError as error:
+        return [str(error)]
+
+    errors: list[str] = []
+    expected = {component.stamp_key: component for component in components}
+    read = set(keys)
+    for component in components:
+        if component.stamp_key not in read:
+            errors.append(
+                f"{STARTUP}: startup version logging is missing stamp key "
+                f"{component.stamp_key!r} for {component.label}"
+            )
+    for key in sorted(read - set(expected)):
+        errors.append(
+            f"{STARTUP}: startup version logging reads unknown stamp key {key!r}"
+        )
+    return errors
+
+
+def check_files(
+    files: Mapping[str, str], components: Sequence[Component] = COMPONENTS
+) -> list[str]:
+    """Return every incoherence between the release surfaces."""
+
+    errors = validate_components(components)
+    if errors:
+        return errors
 
     try:
         config_version = read_config_version(files[CONFIG])
@@ -496,8 +774,8 @@ def check_files(files: Mapping[str, str]) -> list[str]:
                 )
 
     args = read_args(files[DOCKERFILE])
-    quoted = docs_versions(files[DOCS])
-    for component in COMPONENTS:
+    quoted = docs_versions(files[DOCS], components)
+    for component in components:
         pinned = args.get(component.arg)
         if pinned is None:
             errors.append(f"{DOCKERFILE}: ARG {component.arg} is missing")
@@ -511,21 +789,8 @@ def check_files(files: Mapping[str, str]) -> list[str]:
                 f"ARG {component.arg}={pinned}"
             )
 
-    # Tailscale is excluded from the automated dependency sweep, but its manual
-    # pin must still match the version quoted in the documentation.
-    tailscale_pinned = args.get(TAILSCALE_ARG)
-    if tailscale_pinned is None:
-        errors.append(f"{DOCKERFILE}: ARG {TAILSCALE_ARG} is missing")
-    else:
-        tailscale_quoted = docs_tailscale_versions(files[DOCS])
-        if not tailscale_quoted:
-            errors.append(f"{DOCS}: no version quoted for Tailscale")
-        elif tailscale_quoted != {tailscale_pinned}:
-            errors.append(
-                f"{DOCS}: Tailscale quotes {sorted(tailscale_quoted)} but "
-                f"ARG {TAILSCALE_ARG}={tailscale_pinned}"
-            )
-
+    errors.extend(check_stamp(files[DOCKERFILE], components))
+    errors.extend(check_startup(files[STARTUP], components))
     return errors
 
 
