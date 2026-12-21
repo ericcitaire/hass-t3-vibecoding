@@ -8,6 +8,12 @@
   startup version log, so the running image reports every bundled component
   alongside OpenCode, T3, Claude Code, Codex and Copilot.
 
+### Fixed
+
+- Restrict T3 Code secrets (the configured GitHub token and `env_vars`) to the
+  T3 Code server process so they no longer reach `gh`, `git`, `socat`,
+  `tailscaled` or `tailscale` child processes.
+
 ## 0.24.0
 
 ### Added

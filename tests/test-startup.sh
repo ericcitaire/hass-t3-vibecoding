@@ -348,7 +348,48 @@ test_boot_order_is_owned_by_startup_module() {
     "stub:t3 --mode web"
 }
 
+test_t3_secrets_do_not_reach_non_t3_children() {
+  local file
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="false"
+  CONFIG_VALUES[git_name]="Dev"
+  CONFIG_VALUES[github_token]="ghp-boundary-secret"
+  CONFIG_VALUES[env_vars]='[{"name":"ANTHROPIC_API_KEY","value":"sk-ant-boundary-secret"}]'
+  CONFIG_VALUES[tailscale_auth_key]="tskey-auth-boundary"
+
+  run_boot
+  wait_for_log "${TEST_TMP}/env.socat" "TCP-LISTEN:${TEST_T3_PORT}"
+  wait_for_log "${TEST_TMP}/tailscale.log" "tailscale up "
+
+  for file in "${TEST_TMP}/env.gh" "${TEST_TMP}/env.git" \
+    "${TEST_TMP}/env.socat" "${TEST_TMP}/env.tailscaled" \
+    "${TEST_TMP}/env.tailscale"; do
+    assert_file "${file}"
+    assert_no_env_entry "${file}" "GH_TOKEN=ghp-boundary-secret"
+    assert_no_env_entry "${file}" "ANTHROPIC_API_KEY=sk-ant-boundary-secret"
+    if grep -Fq "boundary-secret" "${file}"; then
+      fail "T3 secret leaked into ${file}"
+    fi
+  done
+}
+
+test_t3_exec_receives_t3_secrets() {
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
+  CONFIG_VALUES[github_token]="ghp-t3-only-secret"
+  CONFIG_VALUES[env_vars]='[{"name":"ANTHROPIC_API_KEY","value":"sk-ant-t3-only-secret"},{"name":"bad-name","value":"nope"}]'
+
+  run_boot
+
+  assert_env_entry "${TEST_TMP}/env.t3" "GH_TOKEN=ghp-t3-only-secret"
+  assert_env_entry "${TEST_TMP}/env.t3" "ANTHROPIC_API_KEY=sk-ant-t3-only-secret"
+  assert_no_env_entry "${TEST_TMP}/env.t3" "bad-name=nope"
+  assert_contains "$(cat "${BOOT_OUT}")" "env_vars: ignoring invalid name: bad-name"
+}
+
 run_test test_boot_applies_configured_values
+run_test test_t3_secrets_do_not_reach_non_t3_children
+run_test test_t3_exec_receives_t3_secrets
 run_test test_tailscale_force_reauth_defaults_off_and_fails_closed
 run_test test_tailscale_serve_adds_flag_only_when_enabled_and_configured
 run_test test_tailscale_serve_disabled_absent_null_or_malformed_keeps_launch

@@ -19,8 +19,8 @@ source "${STARTUP_LIB_DIR}/credentials.sh"
 source "${STARTUP_LIB_DIR}/tailscale.sh"
 
 declare -A STARTUP_OPTIONS=()
-declare -a STARTUP_EXTRA_ENV=()
 declare -a STARTUP_DEV_ENV=()
+declare -a STARTUP_T3_SECRET_ENV=()
 
 # Normalize a boolean option: absent or null takes the default, malformed
 # values fall back to the safe value with a warning.
@@ -87,14 +87,31 @@ _startup_build_dev_env() {
   )
 }
 
+# T3 Code secret additions: the configured GitHub token and validated env_vars.
+# Only the final T3 Code exec receives this environment; every other dev child
+# (git, gh, socat, tailscaled, tailscale) gets the base dev environment only.
+_startup_build_t3_secret_env() {
+  STARTUP_T3_SECRET_ENV=()
+  if bashio::var.has_value "${STARTUP_OPTIONS[github_token]}"; then
+    STARTUP_T3_SECRET_ENV+=("GH_TOKEN=${STARTUP_OPTIONS[github_token]}")
+  fi
+  while IFS=$'\t' read -r name value; do
+    if [[ "${name}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      STARTUP_T3_SECRET_ENV+=("${name}=${value}")
+    elif [ -n "${name}" ]; then
+      bashio::log.warning "env_vars: ignoring invalid name: ${name}"
+    fi
+  done < <(bashio::config 'env_vars' | jq -r '.[]? | [.name, .value] | @tsv' 2>/dev/null || true)
+}
+
 startup_run_as_dev() {
   _startup_build_dev_env
-  env "${STARTUP_DEV_ENV[@]}" "${STARTUP_EXTRA_ENV[@]}" s6-setuidgid "${DEV_USER}" "$@"
+  env "${STARTUP_DEV_ENV[@]}" s6-setuidgid "${DEV_USER}" "$@"
 }
 
 startup_exec_as_dev() {
   _startup_build_dev_env
-  exec env "${STARTUP_DEV_ENV[@]}" "${STARTUP_EXTRA_ENV[@]}" s6-setuidgid "${DEV_USER}" "$@"
+  exec env "${STARTUP_DEV_ENV[@]}" "${STARTUP_T3_SECRET_ENV[@]}" s6-setuidgid "${DEV_USER}" "$@"
 }
 
 startup_prepare_home() {
@@ -273,7 +290,7 @@ startup_boot() {
   startup_load_options
   startup_prepare_home
   startup_start_watchdog_probe
-  credentials_env
+  _startup_build_t3_secret_env
   startup_log_versions
   credentials_apply
   tailscale_start

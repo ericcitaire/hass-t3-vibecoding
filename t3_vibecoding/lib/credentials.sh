@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Credentials module: one intake for secret files and child-process environment.
+# Credentials module: one intake for secret files and gh CLI authentication.
 
 # Settings applied on every start for keys the user has not chosen. T3 Code's
 # "Keep awake while agents work" spawns systemd-inhibit, which talks to
@@ -136,18 +136,4 @@ credentials_apply() {
   if [ "${#applied[@]}" -gt 0 ]; then
     bashio::log.info "Applied credentials/config: ${applied[*]}"
   fi
-}
-
-credentials_env() {
-  STARTUP_EXTRA_ENV=()
-  if bashio::var.has_value "${STARTUP_OPTIONS[github_token]}"; then
-    STARTUP_EXTRA_ENV+=("GH_TOKEN=${STARTUP_OPTIONS[github_token]}")
-  fi
-  while IFS=$'\t' read -r name value; do
-    if [[ "${name}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-      STARTUP_EXTRA_ENV+=("${name}=${value}")
-    elif [ -n "${name}" ]; then
-      bashio::log.warning "env_vars: ignoring invalid name: ${name}"
-    fi
-  done < <(bashio::config 'env_vars' | jq -r '.[]? | [.name, .value] | @tsv' 2>/dev/null || true)
 }
