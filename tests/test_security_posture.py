@@ -20,7 +20,15 @@ ADDON = ROOT / "t3_vibecoding"
 CONFIG = yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))
 DOCKERFILE = (ADDON / "Dockerfile").read_text(encoding="utf-8")
 RUN_SH = (ADDON / "run.sh").read_text(encoding="utf-8")
+STARTUP_SH = (ADDON / "lib" / "startup.sh").read_text(encoding="utf-8")
 TAILSCALE_SH = (ADDON / "lib" / "tailscale.sh").read_text(encoding="utf-8")
+
+
+def shell_code(text: str) -> str:
+    """Drop comment lines so documentation-only words are not inspected."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
 
 
 class SecurityPostureTest(unittest.TestCase):
@@ -68,6 +76,32 @@ class SecurityPostureTest(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, combined)
         self.assertIn("--tun=userspace-networking", TAILSCALE_SH)
+
+    def test_tailscale_https_is_tailnet_only_and_never_funneled(self):
+        # Comments may name Funnel to explain that it is not used, so inspect
+        # only the effective shell instructions.
+        combined = "\n".join(
+            shell_code(text).lower() for text in (RUN_SH, STARTUP_SH, TAILSCALE_SH)
+        )
+        self.assertNotIn("funnel", combined)
+        self.assertNotIn("serve reset", combined)
+
+    def test_tailscale_https_cleanup_only_clears_the_root_route(self):
+        # A global `tailscale serve reset` would remove unrelated routes, so the
+        # cleanup must target only the root HTTPS 443 route.
+        code = shell_code(TAILSCALE_SH)
+        self.assertIn("tailscale serve --https=443 --set-path=/ off", code)
+        serve_lines = [line for line in code.splitlines() if "tailscale serve" in line]
+        self.assertTrue(serve_lines)
+        for line in serve_lines:
+            self.assertIn("--https=443", line)
+            self.assertIn("--set-path=/", line)
+            self.assertRegex(line, r"\boff\b")
+
+    def test_tailscale_https_adds_no_port_option(self):
+        self.assertNotIn("--tailscale-serve-port", shell_code(STARTUP_SH))
+        self.assertNotIn("--tailscale-serve-port", shell_code(TAILSCALE_SH))
+        self.assertNotIn("tailscale serve --bg", shell_code(TAILSCALE_SH))
 
     def test_auth_key_never_reaches_argv_or_logs(self):
         # The key is handed to the CLI through the 0600 file, never as a
