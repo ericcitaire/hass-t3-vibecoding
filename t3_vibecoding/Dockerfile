@@ -61,7 +61,7 @@ ARG OPENCODE_VERSION=2.6.6
 ARG T3_VERSION=0.1.17
 # Claude Code and Codex are the CLIs behind T3's `claudeAgent` and `codex`
 # drivers; the GitHub Copilot CLI is for use from the integrated terminal.
-ARG CLAUDE_CODE_VERSION=2.1.353
+ARG CLAUDE_CODE_VERSION=2.1.355
 ARG CODEX_VERSION=0.179.0
 ARG COPILOT_VERSION=1.0.129
 ARG TAILSCALE_VERSION=1.106.6

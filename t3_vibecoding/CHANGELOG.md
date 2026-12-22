@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.25.0
+
 ### Changed
 
 - Include Tailscale in the build-time version stamp (`versions.json`) and the
@@ -13,6 +15,12 @@
 - Restrict T3 Code secrets (the configured GitHub token and `env_vars`) to the
   T3 Code server process so they no longer reach `gh`, `git`, `socat`,
   `tailscaled` or `tailscale` child processes.
+
+### Bundled components
+
+- Update `@anthropic-ai/claude-code` from 2.1.353 to **2.1.355** (the
+  `CLAUDE_CODE_VERSION` build arg default). Release notes:
+  https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.355
 
 ## 0.24.0
 
