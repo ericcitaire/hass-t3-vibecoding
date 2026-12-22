@@ -4,86 +4,103 @@ set -euo pipefail
 
 # shellcheck source=/dev/null
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/helpers.sh"
-# shellcheck source=/dev/null
-source "${ROOT}/t3_vibecoding/lib/startup.sh"
-# shellcheck source=/dev/null
-source "${ROOT}/t3_vibecoding/lib/credentials.sh"
 reset_test_paths
 
 test_write_json_valid() {
-  local destination="${TEST_TMP}/config/opencode.json"
-  _credentials_write_json '{"b":2,"a":1}' "${destination}" 600 label message
+  local opencode_config="${HOME_DIR}/.config/opencode/opencode.json"
+  local opencode_auth="${HOME_DIR}/.local/share/opencode/auth.json"
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
+  CONFIG_VALUES[opencode_config_json]='{"b":2,"a":1}'
+  CONFIG_VALUES[opencode_auth_json]='{"opencode":{"type":"api","key":"secret"}}'
 
-  assert_file "${destination}"
-  assert_mode "${destination}" 600
-  assert_eq "$(jq -S -c . "${destination}")" '{"a":1,"b":2}'
+  run_boot
+
+  assert_file "${opencode_config}"
+  assert_mode "${opencode_config}" 644
+  assert_eq "$(jq -S -c . "${opencode_config}")" '{"a":1,"b":2}'
+  assert_file "${opencode_auth}"
+  assert_mode "${opencode_auth}" 600
+  assert_eq "$(jq -S -c . "${opencode_auth}")" \
+    '{"opencode":{"key":"secret","type":"api"}}'
 }
 
 test_write_json_invalid() {
-  local destination="${TEST_TMP}/config/invalid.json"
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
+  CONFIG_VALUES[opencode_config_json]='{invalid'
+  CONFIG_VALUES[opencode_auth_json]='{invalid'
+  CONFIG_VALUES[t3_settings_json]='{invalid'
 
-  if _credentials_write_json '{invalid' "${destination}" 600 label message; then
-    fail "invalid JSON was accepted"
-  fi
+  run_boot
 
-  assert_no_file "${destination}"
+  assert_no_file "${HOME_DIR}/.config/opencode/opencode.json"
+  assert_no_file "${HOME_DIR}/.local/share/opencode/auth.json"
+  assert_file "${T3_HOME}/userdata/settings.json"
+  assert_file "${TEST_TMP}/t3.log"
+  local warnings
+  warnings="$(cat "${BOOT_OUT}")"
+  assert_contains "${warnings}" "opencode_config_json ignored: invalid JSON"
+  assert_contains "${warnings}" "opencode_auth_json ignored: invalid JSON"
+  assert_contains "${warnings}" "t3_settings_json ignored: invalid JSON"
 }
 
 test_merge_json() {
-  local destination="${TEST_TMP}/t3code/userdata/settings.json"
+  local destination="${T3_HOME}/userdata/settings.json"
   mkdir -p "$(dirname "${destination}")"
   printf '%s' '{"keep":1,"nested":{"a":1}}' > "${destination}"
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
+  CONFIG_VALUES[t3_settings_json]='{"nested":{"b":2}}'
 
-  _credentials_merge_json '{"nested":{"b":2}}' "${destination}" 600 label message
+  run_boot
 
   assert_file "${destination}"
   assert_mode "${destination}" 600
-  assert_eq "$(jq -S -c . "${destination}")" '{"keep":1,"nested":{"a":1,"b":2}}'
+  assert_eq "$(jq -S -c . "${destination}")" \
+    '{"keep":1,"keepAwakeWhileAgentsWork":false,"nested":{"a":1,"b":2}}'
   assert_no_file "${destination}.incoming"
+  assert_contains "$(cat "${TEST_TMP}/log.info")" "Merging T3 Code settings"
 }
 
 test_merge_defaults() {
-  local destination="${TEST_TMP}/t3code/defaults/settings.json"
+  local destination="${T3_HOME}/userdata/settings.json"
+  mkdir -p "$(dirname "${destination}")"
+  printf '%s' '{"keepAwakeWhileAgentsWork":true,"keep":1}' > "${destination}"
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
 
-  _credentials_merge_defaults '{"keepAwakeWhileAgentsWork":false,"fresh":1}' "${destination}" 600 label message
+  run_boot
 
   assert_file "${destination}"
   assert_mode "${destination}" 600
-  assert_eq "$(jq -S -c . "${destination}")" '{"fresh":1,"keepAwakeWhileAgentsWork":false}'
-
-  printf '%s' '{"keepAwakeWhileAgentsWork":true,"keep":1}' > "${destination}"
-  _credentials_merge_defaults '{"keepAwakeWhileAgentsWork":false,"fresh":1}' "${destination}" 600 label message
-
-  assert_eq "$(jq -S -c . "${destination}")" '{"fresh":1,"keep":1,"keepAwakeWhileAgentsWork":true}'
+  assert_eq "$(jq -S -c . "${destination}")" \
+    '{"keep":1,"keepAwakeWhileAgentsWork":true}'
 }
 
 test_build_env() {
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
   CONFIG_VALUES[github_token]="token"
   CONFIG_VALUES[env_vars]='[{"name":"ANTHROPIC_API_KEY","value":"sk-ant"},{"name":"bad-name","value":"nope"}]'
 
-  startup_load_options
-  credentials_env
+  run_boot
 
-  local joined
-  joined="$(printf '%s\n' "${STARTUP_EXTRA_ENV[@]}")"
-  assert_contains "${joined}" "GH_TOKEN=token"
-  assert_contains "${joined}" "ANTHROPIC_API_KEY=sk-ant"
-  case "${joined}" in
-    *"bad-name"*) fail "invalid env name was accepted" ;;
-  esac
+  assert_env_entry "${TEST_TMP}/env.t3" "GH_TOKEN=token"
+  assert_env_entry "${TEST_TMP}/env.t3" "ANTHROPIC_API_KEY=sk-ant"
+  assert_no_env_entry "${TEST_TMP}/env.t3" "bad-name=nope"
+  assert_contains "$(cat "${BOOT_OUT}")" "env_vars: ignoring invalid name: bad-name"
 }
 
 test_apply_writes_everything() {
-  rm -rf "${HOME_DIR}" "${T3_HOME}"
-  rm -f "${TEST_TMP}/gh.log" "${TEST_TMP}/log.info"
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
   CONFIG_VALUES[github_token]="token"
   CONFIG_VALUES[opencode_config_json]='{"provider":{"opencode":{"enabled":true}}}'
   CONFIG_VALUES[opencode_auth_json]='{"opencode":{"type":"api","key":"secret"}}'
   CONFIG_VALUES[t3_settings_json]='{"providers":{"opencode":{"enabled":true}}}'
 
-  startup_load_options
-  credentials_env
-  credentials_apply
+  run_boot
 
   assert_file "${HOME_DIR}/.config/opencode/opencode.json"
   assert_mode "${HOME_DIR}/.config/opencode/opencode.json" 644
@@ -108,13 +125,14 @@ test_apply_writes_everything() {
 }
 
 test_user_option_overrides_defaults() {
-  rm -rf "${T3_HOME}"
+  CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
+  CONFIG_VALUES[lan_access]="true"
   CONFIG_VALUES[t3_settings_json]='{"keepAwakeWhileAgentsWork":true}'
 
-  startup_load_options
-  credentials_apply
+  run_boot
 
-  assert_eq "$(jq -S -c . "${T3_HOME}/userdata/settings.json")" '{"keepAwakeWhileAgentsWork":true}'
+  assert_eq "$(jq -S -c . "${T3_HOME}/userdata/settings.json")" \
+    '{"keepAwakeWhileAgentsWork":true}'
 }
 
 run_test test_write_json_valid

@@ -102,16 +102,30 @@ class SecurityPostureTest(unittest.TestCase):
 
     def test_auth_key_never_reaches_argv_or_logs(self):
         # The key is handed to the CLI through the 0600 file, never as a
-        # literal value on the command line or in a log message.
-        auth_key_args = re.findall(r"--auth-key=[^\s\"']+", TAILSCALE_SH)
-        self.assertTrue(auth_key_args)
-        self.assertTrue(all(arg.startswith("--auth-key=file:") for arg in auth_key_args))
+        # literal value on the command line or in a log message. The startup
+        # module loads and forwards the option too, so inspect both files.
+        sources = {"tailscale.sh": TAILSCALE_SH, "startup.sh": STARTUP_SH}
+        all_auth_key_args = []
+        for name, text in sources.items():
+            code = shell_code(text)
+            auth_key_args = re.findall(r"--auth-key[^\s\"']*", code)
+            for arg in auth_key_args:
+                self.assertTrue(
+                    arg.startswith("--auth-key=file:"),
+                    f"{name} passes an auth key outside the file: form: {arg}",
+                )
+            all_auth_key_args.extend(auth_key_args)
 
-        log_lines = [line for line in TAILSCALE_SH.splitlines() if "bashio::log" in line]
-        self.assertTrue(log_lines)
-        for line in log_lines:
-            self.assertNotIn("tailscale_auth_key", line)
-            self.assertNotIn("TAILSCALE_AUTH_KEY_FILE", line)
+            log_lines = [line for line in code.splitlines() if "bashio::log" in line]
+            self.assertTrue(log_lines, f"{name} has no log lines to inspect")
+            for line in log_lines:
+                for token in ("tailscale_auth_key", "AUTH_KEY", "auth_key"):
+                    self.assertNotIn(
+                        token,
+                        line,
+                        f"{name} logs auth key state or material: {line}",
+                    )
+        self.assertTrue(all_auth_key_args)
 
 
 if __name__ == "__main__":
