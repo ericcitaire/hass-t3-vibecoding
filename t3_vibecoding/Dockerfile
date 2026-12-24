@@ -3,6 +3,10 @@ FROM ${BUILD_FROM}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+# The T3 CLI defaults to this persistent home when commands run in the
+# container (including `docker exec`); the server launch still passes its
+# --base-dir explicitly, and an explicit flag or T3CODE_HOME override wins.
+ENV T3CODE_HOME=/data/t3code
 
 # System libraries for T3 Code's headless preview browser live in
 # browser-packages.txt so CI can compare them with `t3 browser setup`'s list.
