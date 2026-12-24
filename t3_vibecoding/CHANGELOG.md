@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.26.0
+
+### Bundled components
+
+- Update `@opencode/cli` from 2.6.6 to **2.6.7** (the `OPENCODE_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@opencode/cli/v/2.6.7
+- Update `@anthropic-ai/claude-code` from 2.1.355 to **2.1.358** (the
+  `CLAUDE_CODE_VERSION` build arg default). Release notes:
+  https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.358
+- Update `@openai/codex` from 0.179.0 to **0.180.0** (the `CODEX_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@openai/codex/v/0.180.0
+
 ## 0.25.0
 
 ### Changed
