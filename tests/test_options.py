@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for the add-on option declarations and consistency check."""
+"""Tests for the add-on option declarations, image defaults and consistency."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import unittest
@@ -33,6 +34,15 @@ class OptionsTest(unittest.TestCase):
         config = yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))
         self.assertIs(config["options"]["tailscale_serve"], False)
         self.assertEqual(config["schema"]["tailscale_serve"], "bool")
+
+    def test_image_sets_t3code_home_default(self):
+        dockerfile = (ADDON / "Dockerfile").read_text(encoding="utf-8")
+        self.assertRegex(
+            dockerfile,
+            re.compile(
+                r"^ENV\s+(?:.*\s)?T3CODE_HOME=/data/t3code(?:\s+.*)?$", re.MULTILINE
+            ),
+        )
 
     def test_option_truth_check_passes(self):
         completed = subprocess.run(

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Set `T3CODE_HOME=/data/t3code` in the add-on image so in-container `t3` CLI
+  commands such as `t3 auth pairing create` default to the server's persistent
+  home without `--base-dir`; explicit `--base-dir` and `T3CODE_HOME` overrides
+  still win.
+
 ## 0.25.0
 
 ### Changed

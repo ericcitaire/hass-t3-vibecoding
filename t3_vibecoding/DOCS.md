@@ -573,9 +573,12 @@ the device, so installation and updates only wait for the download.
   revoke the old connection in T3 Code's connection settings (or use a private
   browser window), then pair again with a fresh link. The startup `Pairing URL`
   in the add-on log grants full scopes, including file access, and
-  `docker exec -it -u dev -e HOME=/data/home addon_local_t3_vibecoding t3 auth pairing create --base-dir /data/t3code --base-url http://<box-IP>:4096`
-  creates a fresh link with the standard scopes. Update a T3 desktop client to
-  the same 0.1.x release as the server before re-pairing.
+  `docker exec -it -u dev -e HOME=/data/home addon_local_t3_vibecoding t3 auth pairing create --base-url http://<box-IP>:4096`
+  creates a fresh link with the standard scopes. The image sets
+  `T3CODE_HOME=/data/t3code` by default, so the in-container CLI targets the
+  running server's persistent home without `--base-dir`; an explicit
+  `--base-dir` or `-e T3CODE_HOME=...` still overrides it. Update a T3 desktop
+  client to the same 0.1.x release as the server before re-pairing.
 - **"Open in VS Code" offers no Tailscale target, or the node shows as expired
   or offline in the admin console**: follow *Troubleshooting: "Open in VS Code"
   reports no target* above, starting with the add-on log (`Tailscale disabled`,
