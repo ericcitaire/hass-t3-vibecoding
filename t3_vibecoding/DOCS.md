@@ -657,15 +657,15 @@ the device, so installation and updates only wait for the download.
 
 ## Updates
 
-The add-on pins six components in the `Dockerfile`, as build args:
+The add-on pins six npm components in the `Dockerfile`, as build args:
 `@opencode/cli` (`OPENCODE_VERSION`), `t3` (`T3_VERSION`),
 `@anthropic-ai/claude-code` (`CLAUDE_CODE_VERSION`), `@openai/codex`
 (`CODEX_VERSION`), `@github/copilot` (`COPILOT_VERSION`) and `cf`
 (`CF_VERSION`). The `TAILSCALE_VERSION` build arg pins the checksum-verified
 Tailscale static binaries separately; it is not part of the npm dependency
-sweep. The versions
-bundled in a given image are listed under **Bundled components** above and
-stamped at build time into `/etc/t3-vibecoding/versions.json`.
+sweep. The versions bundled in a given image are listed under **Bundled
+components** above and stamped at build time into
+`/etc/t3-vibecoding/versions.json`.
 
 A **release workflow** keeps them current; you do not bump versions by hand:
 
