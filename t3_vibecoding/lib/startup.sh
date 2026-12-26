@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Startup module: load options, prepare the home, run child processes as dev.
 
 DEV_UID=1000
 DEV_GID=1000
@@ -23,8 +22,6 @@ declare -A STARTUP_OPTIONS=()
 declare -a STARTUP_DEV_ENV=()
 declare -a STARTUP_T3_SECRET_ENV=()
 
-# Normalize a boolean option: absent or null takes the default, malformed
-# values fall back to the safe value with a warning.
 _startup_normalize_bool() {
   local option="$1" default_value="$2" fallback_value="$3" warning="$4"
   local value="${STARTUP_OPTIONS[${option}]:-}"
@@ -57,19 +54,10 @@ startup_load_options() {
   STARTUP_OPTIONS[tailscale_force_reauth]="$(bashio::config 'tailscale_force_reauth')"
   STARTUP_OPTIONS[tailscale_serve]="$(bashio::config 'tailscale_serve')"
 
-  # `lan_access` defaults to true (including legacy configs where the option is
-  # missing/null). Any malformed value fails closed so a bad option can never
-  # silently reopen the LAN HTTP listener.
   _startup_normalize_bool lan_access true false "disabling LAN HTTP access"
 
-  # `tailscale_force_reauth` is a temporary recovery switch. Absent/null means
-  # off, and a malformed value fails safe to off so a bad option never
-  # re-authenticates the node on every start.
   _startup_normalize_bool tailscale_force_reauth false false "disabling Tailscale re-authentication"
 
-  # `tailscale_serve` opts T3 Code into its native Tailscale Serve integration.
-  # Absent/null means off, and a malformed value fails closed to off so a bad
-  # option never exposes T3 Code over HTTPS unexpectedly.
   _startup_normalize_bool tailscale_serve false false "disabling Tailscale HTTPS"
 }
 
@@ -88,9 +76,6 @@ _startup_build_dev_env() {
   )
 }
 
-# T3 Code secret additions: the configured GitHub token and validated env_vars.
-# Only the final T3 Code exec receives this environment; every other dev child
-# (git, gh, socat, tailscaled, tailscale) gets the base dev environment only.
 _startup_build_t3_secret_env() {
   STARTUP_T3_SECRET_ENV=()
   if bashio::var.has_value "${STARTUP_OPTIONS[github_token]}"; then
@@ -168,9 +153,6 @@ startup_tailscale_serve_enabled() {
   [ "${STARTUP_OPTIONS[tailscale_serve]:-false}" = "true" ]
 }
 
-# Tailscale HTTPS is effective only when the option is enabled and a Tailscale
-# auth key is configured. The T3 launch flag and the stale-route cleanup both
-# key off this single predicate so they cannot drift apart.
 startup_tailscale_serve_effective() {
   startup_tailscale_serve_enabled &&
     bashio::var.has_value "${STARTUP_OPTIONS[tailscale_auth_key]:-}"

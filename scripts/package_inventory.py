@@ -25,10 +25,7 @@ from collections.abc import Iterable
 
 __all__ = ["installed_packages", "missing_packages"]
 
-# An `apt-get install` command runs up to the next `&&` or the end of the text;
-# `npm install` and friends never match because the command is spelled out.
 _INSTALL = re.compile(r"apt-get\s+install\b(?P<args>.*?)(?:&&|\Z)", re.DOTALL)
-# Debian binary package names: lowercase letters, digits, plus, minus, dot.
 _TOKEN = re.compile(r"^[a-z0-9][a-z0-9+.-]*$")
 
 

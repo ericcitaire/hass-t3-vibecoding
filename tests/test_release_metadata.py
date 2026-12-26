@@ -811,8 +811,6 @@ class PrepareTest(unittest.TestCase):
             dry_run=False,
             now=int(sweep.time.time()),
         )
-        # The checkout has no git history for the copied tree, so the guard
-        # cannot fire; this asserts the fallback stays permissive.
         self.assertTrue(payload["prepared"])
 
     def test_dry_run_writes_nothing(self):
@@ -1046,7 +1044,7 @@ def run_info(*argv: str) -> tuple[int, str, str]:
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
             code = addon_info.main(list(argv))
-        except SystemExit as exit_error:  # argparse rejects an unknown command
+        except SystemExit as exit_error:
             code = int(exit_error.code or 0)
     return code, out.getvalue(), err.getvalue()
 

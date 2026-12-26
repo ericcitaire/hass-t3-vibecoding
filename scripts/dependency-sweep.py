@@ -46,7 +46,6 @@ def log(message: str) -> None:
     print(message, file=sys.stderr)
 
 
-# --------------------------------------------------------------- upstream
 
 
 def fetch_json(url: str, token: str | None = None, attempts: int = 3) -> object:
@@ -136,7 +135,6 @@ def base_image(token: str | None = None) -> dict[str, str | None]:
     }
 
 
-# ------------------------------------------------------------------ sweep
 
 
 def measure(

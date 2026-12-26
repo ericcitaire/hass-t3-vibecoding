@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Credentials module: one intake for secret files and gh CLI authentication.
-# Internal implementation behind startup.sh; all inputs are passed explicitly.
 
 # Settings applied on every start for keys the user has not chosen. T3 Code's
 # "Keep awake while agents work" spawns systemd-inhibit, which talks to
@@ -61,10 +59,7 @@ _credentials_merge_json() {
   rm -f "${incoming}"
 }
 
-# Merges defaults: unlike _credentials_merge_json, keys already set in the
-# destination win, so a setting the user changed in the T3 Code UI survives
-# every restart.
-_credentials_merge_defaults() {
+_credentials_merge_keeping_existing() {
   _credentials_merge_json "$1" "$2" "$3" "$4" "$5" "$6" "$7" '.[1] * .[0]'
 }
 
@@ -118,7 +113,7 @@ credentials_apply() {
     applied+=("opencode-auth")
   fi
 
-  if _credentials_merge_defaults \
+  if _credentials_merge_keeping_existing \
     "${T3_DEFAULT_SETTINGS}" \
     "${t3_home}/userdata/settings.json" \
     600 \

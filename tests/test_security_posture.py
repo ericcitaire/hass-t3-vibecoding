@@ -58,8 +58,6 @@ class SecurityPostureTest(unittest.TestCase):
         self.assertNotIn("dropbear", DOCKERFILE.lower())
 
     def test_no_privileged_networking_for_tailscale(self):
-        # Comments explain the absence of these settings, so inspect only the
-        # effective Dockerfile and shell instructions.
         combined = "\n".join(
             shell_code(text) for text in (DOCKERFILE, RUN_SH, TAILSCALE_SH)
         )
@@ -75,8 +73,6 @@ class SecurityPostureTest(unittest.TestCase):
         self.assertIn("--tun=userspace-networking", TAILSCALE_SH)
 
     def test_tailscale_https_is_tailnet_only_and_never_funneled(self):
-        # Comments may name Funnel to explain that it is not used, so inspect
-        # only the effective shell instructions.
         combined = "\n".join(
             shell_code(text).lower() for text in (RUN_SH, STARTUP_SH, TAILSCALE_SH)
         )
@@ -84,8 +80,6 @@ class SecurityPostureTest(unittest.TestCase):
         self.assertNotIn("serve reset", combined)
 
     def test_tailscale_https_cleanup_only_clears_the_root_route(self):
-        # A global `tailscale serve reset` would remove unrelated routes, so the
-        # cleanup must target only the root HTTPS 443 route.
         code = shell_code(TAILSCALE_SH)
         self.assertIn("tailscale serve --https=443 --set-path=/ off", code)
         serve_lines = [line for line in code.splitlines() if "tailscale serve" in line]
@@ -101,9 +95,6 @@ class SecurityPostureTest(unittest.TestCase):
         self.assertNotIn("tailscale serve --bg", shell_code(TAILSCALE_SH))
 
     def test_auth_key_never_reaches_argv_or_logs(self):
-        # The key is handed to the CLI through the 0600 file, never as a
-        # literal value on the command line or in a log message. The startup
-        # module loads and forwards the option too, so inspect both files.
         sources = {"tailscale.sh": TAILSCALE_SH, "startup.sh": STARTUP_SH}
         all_auth_key_args = []
         for name, text in sources.items():

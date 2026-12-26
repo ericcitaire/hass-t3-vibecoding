@@ -24,6 +24,7 @@ import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -32,34 +33,49 @@ import package_inventory
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "t3_vibecoding" / "Dockerfile"
 
-# Package name -> (what it brings to the image, binaries agents invoke).
-REQUIRED = {
-    "iproute2": ("ip and ss for addresses, routes and sockets", ("ip", "ss")),
-    "iputils-ping": ("ping for reachability", ("ping",)),
-    "bind9-dnsutils": (
+
+class RequiredPackage(NamedTuple):
+    description: str
+    binaries: tuple[str, ...]
+
+
+REQUIRED: dict[str, RequiredPackage] = {
+    "iproute2": RequiredPackage(
+        "ip and ss for addresses, routes and sockets", ("ip", "ss")
+    ),
+    "iputils-ping": RequiredPackage("ping for reachability", ("ping",)),
+    "bind9-dnsutils": RequiredPackage(
         "dig, nslookup and host for DNS",
         ("dig", "nslookup", "host"),
     ),
-    "nmap": ("port and host inventory", ("nmap",)),
-    "netcat-openbsd": ("nc for ad-hoc TCP/UDP checks", ("nc",)),
-    "traceroute": ("traceroute for path diagnosis", ("traceroute",)),
-    "tcpdump": ("packet capture", ("tcpdump",)),
-    "whois": ("domain and address registration lookup", ("whois",)),
-    "arp-scan": ("layer-2 neighbour inventory", ("arp-scan",)),
-    "fping": ("fast ICMP sweeps", ("fping",)),
-    "sshpass": ("non-interactive SSH password automation", ("sshpass",)),
-    "net-tools": (
+    "nmap": RequiredPackage("port and host inventory", ("nmap",)),
+    "netcat-openbsd": RequiredPackage("nc for ad-hoc TCP/UDP checks", ("nc",)),
+    "traceroute": RequiredPackage(
+        "traceroute for path diagnosis", ("traceroute",)
+    ),
+    "tcpdump": RequiredPackage("packet capture", ("tcpdump",)),
+    "whois": RequiredPackage(
+        "domain and address registration lookup", ("whois",)
+    ),
+    "arp-scan": RequiredPackage("layer-2 neighbour inventory", ("arp-scan",)),
+    "fping": RequiredPackage("fast ICMP sweeps", ("fping",)),
+    "sshpass": RequiredPackage(
+        "non-interactive SSH password automation", ("sshpass",)
+    ),
+    "net-tools": RequiredPackage(
         "netstat, route and arp for legacy diagnostics",
         ("netstat", "route", "arp"),
     ),
-    "socat": ("scripted TCP/UDP relays", ("socat",)),
-    "python3-paramiko": ("the paramiko Python module", ()),
-    "libcap2-bin": ("setcap for the raw-socket file capabilities", ("setcap",)),
+    "socat": RequiredPackage("scripted TCP/UDP relays", ("socat",)),
+    "python3-paramiko": RequiredPackage("the paramiko Python module", ()),
+    "libcap2-bin": RequiredPackage(
+        "setcap for the raw-socket file capabilities", ("setcap",)
+    ),
 }
 
 
 def required_binaries() -> list[str]:
-    return [binary for _, binaries in REQUIRED.values() for binary in binaries]
+    return [binary for package in REQUIRED.values() for binary in package.binaries]
 
 
 def missing_binaries(which: Callable[[str], str | None] = shutil.which) -> list[str]:
@@ -82,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         print("Network toolbox check failed:", file=sys.stderr)
         for name in missing:
-            description, _ = REQUIRED[name]
+            description = REQUIRED[name].description
             print(
                 f"  - {name} is not installed by apt-get in "
                 f"{DOCKERFILE.relative_to(ROOT)} ({description})",

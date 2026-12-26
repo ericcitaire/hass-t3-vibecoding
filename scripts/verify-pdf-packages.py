@@ -22,7 +22,6 @@ import package_inventory
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "t3_vibecoding" / "Dockerfile"
 
-# Package name -> what it brings to the image.
 REQUIRED = {
     "poppler-utils": "pdftotext, pdfinfo, pdftoppm and pdfimages",
     "python3-pil": "Pillow (PIL) for saving rendered pages",
