@@ -146,6 +146,18 @@ COMPONENTS: tuple[Component, ...] = (
         sweep_mode=SWEEP_MODE_SWEPT,
     ),
     Component(
+        key="cf",
+        label="Cloudflare CLI",
+        short="Cloudflare",
+        arg="CF_VERSION",
+        stamp_key="cf",
+        package="cf",
+        datasource="npm",
+        docs_patterns=(rf"`cf` ({_VERSION})",),
+        release_url="https://www.npmjs.com/package/{package}/v/{latest}",
+        sweep_mode=SWEEP_MODE_SWEPT,
+    ),
+    Component(
         key="tailscale",
         label="Tailscale",
         short="Tailscale",

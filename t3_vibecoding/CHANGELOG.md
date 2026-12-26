@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- Add the Cloudflare CLI (`cf`, also installed as `cloudflare`) to the bundled
+  tooling, pinned as `cf` 1.4.0 (`CF_VERSION`) and included in the build-time
+  version stamp and startup log. Sign in with `cf auth login --no-browser` or
+  provide `CLOUDFLARE_API_TOKEN` through `env_vars`; profiles persist under
+  `/data/home`.
+
 ## 0.26.0
 
 ### Changed

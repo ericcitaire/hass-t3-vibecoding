@@ -43,12 +43,13 @@ def component(key: str) -> versions.Component:
 
 
 class CatalogueTest(unittest.TestCase):
-    def test_catalogue_has_five_swept_components_and_a_manual_tailscale_pin(self):
+    def test_catalogue_has_six_swept_components_and_a_manual_tailscale_pin(self):
         by_key = {item.key: item for item in versions.COMPONENTS}
         self.assertEqual(
-            set(by_key), {"opencode", "t3", "claude", "codex", "copilot", "tailscale"}
+            set(by_key),
+            {"opencode", "t3", "claude", "codex", "copilot", "cf", "tailscale"},
         )
-        for key in ("opencode", "t3", "claude", "codex", "copilot"):
+        for key in ("opencode", "t3", "claude", "codex", "copilot", "cf"):
             with self.subTest(key=key):
                 self.assertEqual(by_key[key].sweep_mode, versions.SWEEP_MODE_SWEPT)
                 self.assertTrue(by_key[key].package)
@@ -68,6 +69,7 @@ class CatalogueTest(unittest.TestCase):
                 "claude": "claude",
                 "codex": "codex",
                 "copilot": "copilot",
+                "cf": "cf",
                 "tailscale": "tailscale",
             },
         )
@@ -90,7 +92,7 @@ class CatalogueTest(unittest.TestCase):
     def test_swept_and_manual_helpers_follow_the_catalogue_modes(self):
         self.assertEqual(
             [item.key for item in versions.swept_components()],
-            ["opencode", "t3", "claude", "codex", "copilot"],
+            ["opencode", "t3", "claude", "codex", "copilot", "cf"],
         )
         self.assertEqual(
             [item.key for item in versions.manual_pin_components()],

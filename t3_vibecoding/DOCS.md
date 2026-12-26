@@ -39,6 +39,14 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
   Copilot CLI): pinned stable versions, installed globally with npm. Claude Code
   and Codex back T3's `claudeAgent` and `codex` drivers; Copilot CLI is
   available in the integrated terminal.
+- `cf` 1.4.0 (Cloudflare CLI; the npm package also installs the `cloudflare`
+  command): pinned stable version installed globally with npm and available in
+  the integrated terminal. Sign in with `cf auth login --no-browser` and
+  approve the printed link from another device, or set `CLOUDFLARE_API_TOKEN`
+  (and `CLOUDFLARE_ACCOUNT_ID` when the token reaches several accounts) through
+  `env_vars` for unattended use. Profiles and configuration live under
+  `/data/home`, so they persist across add-on updates; it does not reuse a
+  Wrangler login and Wrangler is not installed.
 - `tailscale` 1.106.6 (official static `tailscale` and `tailscaled` binaries,
   pinned with the `TAILSCALE_VERSION` build arg and SHA-256 verified at build
   time): an optional userspace tailnet node for "Open in VS Code". No SSH
@@ -649,12 +657,13 @@ the device, so installation and updates only wait for the download.
 
 ## Updates
 
-The add-on pins five components in the `Dockerfile`, as build args:
+The add-on pins six components in the `Dockerfile`, as build args:
 `@opencode/cli` (`OPENCODE_VERSION`), `t3` (`T3_VERSION`),
 `@anthropic-ai/claude-code` (`CLAUDE_CODE_VERSION`), `@openai/codex`
-(`CODEX_VERSION`) and `@github/copilot` (`COPILOT_VERSION`). The
-`TAILSCALE_VERSION` build arg pins the checksum-verified Tailscale static
-binaries separately; it is not part of the npm dependency sweep. The versions
+(`CODEX_VERSION`), `@github/copilot` (`COPILOT_VERSION`) and `cf`
+(`CF_VERSION`). The `TAILSCALE_VERSION` build arg pins the checksum-verified
+Tailscale static binaries separately; it is not part of the npm dependency
+sweep. The versions
 bundled in a given image are listed under **Bundled components** above and
 stamped at build time into `/etc/t3-vibecoding/versions.json`.
 
@@ -662,8 +671,8 @@ A **release workflow** keeps them current; you do not bump versions by hand:
 
 - **Weekly** (Monday, 06:00 UTC) it compares the pinned versions with the
   versions published upstream: the npm `latest` dist-tag for `@opencode/cli`,
-  `t3`, `@anthropic-ai/claude-code`, `@openai/codex` and `@github/copilot`. The
-  `preview` and `nightly` channels are ignored. It also reads the
+  `t3`, `@anthropic-ai/claude-code`, `@openai/codex`, `@github/copilot` and
+  `cf`. The `preview` and `nightly` channels are ignored. It also reads the
   `## Unreleased` section of `CHANGELOG.md`.
 - When a version moved or `Unreleased` has content, it opens — or refreshes in
   place on the existing `chore/dependency-sweep` branch — one **release PR**

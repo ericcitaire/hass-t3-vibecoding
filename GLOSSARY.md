@@ -47,6 +47,11 @@ governed by Tailscale ACLs, with no SSH daemon or LAN port; it backs VS Code
 Remote-SSH.
 _Avoid_: sshd, LAN SSH, SSH server
 
+**Cloudflare CLI**:
+The bundled `cf` command from the npm `cf` package, which also installs
+`cloudflare`; pinned in the image for use from the integrated terminal.
+_Avoid_: Wrangler, cloudflared
+
 **Tailscale auth key**:
 Authentication key generated in the Tailscale admin console and stored in
 `tailscale_auth_key`; prefer one-off keys. It reaches `tailscale` through a

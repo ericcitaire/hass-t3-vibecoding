@@ -2,7 +2,7 @@
 
 Local Home Assistant OS add-on for **headless vibe coding**: it bundles the
 developer tooling (`git`, `node`, `npm`, `ripgrep`, `fd`, `sqlite3`, `gh`,
-PDF tools (`pdftotext`, PyMuPDF, Pillow), build tools, `python3`), installs
+`cf`, PDF tools (`pdftotext`, PyMuPDF, Pillow), build tools, `python3`), installs
 **OpenCode** and **T3 Code**, and starts the T3 Code server (`t3`, web mode)
 automatically as a **non-root** user (`dev`).
 

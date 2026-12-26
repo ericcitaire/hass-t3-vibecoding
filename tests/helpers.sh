@@ -272,7 +272,7 @@ reset_test_state() {
   reset_tailscale_env
   : > "${TEST_TMP}/boot.pgids"
   rm -f "${TEST_TMP}/boot.pgid"
-  printf '%s' '{"opencode":"1.2.3","t3":"4.5.6","claude":"7.8.9","codex":"0.4.5","copilot":"6.7.8","tailscale":"9.8.7","addon":"0.0.0"}' \
+  printf '%s' '{"opencode":"1.2.3","t3":"4.5.6","claude":"7.8.9","codex":"0.4.5","copilot":"6.7.8","cf":"3.2.1","tailscale":"9.8.7","addon":"0.0.0"}' \
     > "${VERSIONS_FILE}"
 }
 
