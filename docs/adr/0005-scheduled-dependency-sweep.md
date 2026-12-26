@@ -2,14 +2,14 @@
 
 Status: accepted; amended by [ADR 0007](0007-release-notes-and-git-tags.md)
 
-The image pins five upstream npm projects in the `Dockerfile`
+The image pins six upstream npm projects in the `Dockerfile`
 (`OPENCODE_VERSION`, `T3_VERSION`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`,
-`COPILOT_VERSION`) plus a manually pinned Tailscale entry
+`COPILOT_VERSION`, `CF_VERSION`) plus a manually pinned Tailscale entry
 (`TAILSCALE_VERSION`), and sits on the floating `base-debian:trixie` tag.
-All six bundled components are declared in one release catalogue in
+All seven bundled components are declared in one release catalogue in
 `scripts/addon_versions.py`. Each catalogue entry carries the component's
 identity, build arg, documentation quote pattern, `versions.json` stamp key
-and sweep mode: the five npm components are `swept`, while Tailscale is a
+and sweep mode: the six npm components are `swept`, while Tailscale is a
 `manual pin` excluded from upstream lookups, drift detection, documentation
 rewriting and release notes. Refreshing the swept components was previously a
 documented manual procedure: look the versions up on npm, edit the build args,
@@ -48,7 +48,7 @@ We added `.github/workflows/dependency-sweep.yml`, backed by
 ## Considered Options
 
 - **Dependabot**: rejected on facts, not preference. Its `docker` ecosystem only
-  parses `FROM` lines, so it cannot see the three build args that carry the
+  parses `FROM` lines, so it cannot see the build args that carry the
   components; it has no manager for arbitrary files, so it can never write
   `config.yaml`, the CHANGELOG or `DOCS.md`. It would watch the base image tag
   and the Actions pins, which are not what breaks.
@@ -60,7 +60,7 @@ We added `.github/workflows/dependency-sweep.yml`, backed by
 - **Renovate, self-hosted**: `postUpgradeTasks` would let a script write the
   release surfaces in the same PR, but that requires a self-hosted runner
   configuration, a push token, and the same release script. It costs more
-  moving parts than it removes, for five swept dependencies and one manual pin.
+  moving parts than it removes, for six swept dependencies and one manual pin.
 - **Release tooling driven by commits** (`release-please`, `semantic-release`):
   rejected because the version lives in `config.yaml` rather than a manifest,
   and because agent-authored commits are not consistently conventional.

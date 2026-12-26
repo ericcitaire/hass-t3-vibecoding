@@ -188,7 +188,7 @@ test_boot_dev_command_environment() {
 }
 
 test_log_versions_from_build_stamp() {
-  printf '%s' '{"opencode":"1.2.3","t3":"4.5.6","claude":"7.8.9","codex":"0.4.5","copilot":"6.7.8","tailscale":"9.8.7","addon":"0.9.0"}' > "${VERSIONS_FILE}"
+  printf '%s' '{"opencode":"1.2.3","t3":"4.5.6","claude":"7.8.9","codex":"0.4.5","copilot":"6.7.8","cf":"3.2.1","tailscale":"9.8.7","addon":"0.9.0"}' > "${VERSIONS_FILE}"
   CONFIG_VALUES[workspace]="${TEST_TMP}/workspace"
   CONFIG_VALUES[lan_access]="true"
 
@@ -198,7 +198,7 @@ test_log_versions_from_build_stamp() {
   log="$(cat "${TEST_TMP}/log.info")"
   assert_contains "${log}" "Bundled versions: opencode 1.2.3, t3 4.5.6"
   assert_contains "${log}" "Bundled agents: claude 7.8.9, codex 0.4.5, copilot 6.7.8"
-  assert_contains "${log}" "Bundled tools: tailscale 9.8.7"
+  assert_contains "${log}" "Bundled tools: cf 3.2.1, tailscale 9.8.7"
   case "${log}" in
     *"0.9.0"* | *"addon"*) fail "addon version logged as a bundled component" ;;
   esac
@@ -217,7 +217,7 @@ test_log_versions_missing_stamp_warns_and_uses_unknown() {
   assert_contains "${warning}" "Version stamp missing: ${VERSIONS_FILE}"
   assert_contains "${log}" "Bundled versions: opencode unknown, t3 unknown"
   assert_contains "${log}" "Bundled agents: claude unknown, codex unknown, copilot unknown"
-  assert_contains "${log}" "Bundled tools: tailscale unknown"
+  assert_contains "${log}" "Bundled tools: cf unknown, tailscale unknown"
 }
 
 test_t3_host_follows_lan_access() {
