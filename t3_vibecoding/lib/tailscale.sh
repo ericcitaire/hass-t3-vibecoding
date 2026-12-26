@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Tailscale module: optional userspace daemon and Tailscale SSH bring-up.
-# Internal implementation behind startup.sh; all inputs are passed explicitly.
-#
-# Bring-up is failure-safe and non-blocking for T3 Code: the daemon is launched
-# before run.sh execs T3, the socket is awaited briefly, and `tailscale up`
-# runs in a background worker with its own timeout. A slow daemon that opens
-# its socket later is still brought up by a background worker. A slow, offline
-# or broken Tailscale never delays or prevents T3 Code startup; every failure
-# is logged as a warning instead. The auth key only ever reaches the CLI
-# through a 0600 file, never through argv or the log.
 
 TAILSCALE_STATE_DIR="${TAILSCALE_STATE_DIR:-/data/tailscale}"
 TAILSCALE_STATE_FILE="${TAILSCALE_STATE_FILE:-${TAILSCALE_STATE_DIR}/tailscaled.state}"
@@ -21,17 +11,15 @@ TAILSCALE_STATUS_TIMEOUT_SECONDS="${TAILSCALE_STATUS_TIMEOUT_SECONDS:-5}"
 TAILSCALE_UP_TIMEOUT_SECONDS="${TAILSCALE_UP_TIMEOUT_SECONDS:-30}"
 TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS="${TAILSCALE_SERVE_CLEANUP_TIMEOUT_SECONDS:-5}"
 
-# Log a non-fatal Tailscale warning; bring-up always continues instead of
-# aborting T3 Code startup.
+TAILSCALE_SOCKET_READY=0
+TAILSCALE_SOCKET_DAEMON_EXITED=1
+TAILSCALE_SOCKET_TIMEOUT=2
+
 _tailscale_warn() {
   bashio::log.warning "$*"
   return 0
 }
 
-# Run a Tailscale CLI command as `dev` with a bounded timeout. A failure or
-# timeout is logged as a warning carrying the caller's outcome text; the
-# helper returns the command's exit status and never aborts T3 Code startup.
-# Usage: _tailscale_run_bounded <run-as-dev> <timeout-seconds> <label> <outcome> <command...>
 _tailscale_run_bounded() {
   local run_as_dev="$1" timeout_seconds="$2" label="$3" outcome="$4" status=0
   shift 4
@@ -71,12 +59,6 @@ _tailscale_prepare() {
   _tailscale_persist_auth_key "${auth_key}" "${dev_uid}" "${dev_gid}"
 }
 
-# Wait for the Tailscale daemon socket while the daemon is alive.
-# Usage: _tailscale_wait_for_socket <pid> [<timeout-seconds>|none]
-# Returns 0 when the socket is ready, 1 when the daemon exits first, and 2 when
-# the deadline expires while the daemon is still alive. Omitting the timeout
-# uses TAILSCALE_SOCKET_WAIT_SECONDS; "none" polls until the socket appears or
-# the daemon exits.
 _tailscale_wait_for_socket() {
   local pid="$1" timeout="${2-${TAILSCALE_SOCKET_WAIT_SECONDS}}" deadline=""
 
@@ -87,14 +69,14 @@ _tailscale_wait_for_socket() {
   while [ ! -e "${TAILSCALE_SOCKET}" ]; do
     if ! kill -0 "${pid}" 2>/dev/null; then
       wait "${pid}" 2>/dev/null || true
-      return 1
+      return "${TAILSCALE_SOCKET_DAEMON_EXITED}"
     fi
     if [ -n "${deadline}" ] && [ "${SECONDS}" -ge "${deadline}" ]; then
-      return 2
+      return "${TAILSCALE_SOCKET_TIMEOUT}"
     fi
     sleep "${TAILSCALE_SOCKET_POLL_SECONDS}"
   done
-  return 0
+  return "${TAILSCALE_SOCKET_READY}"
 }
 
 # Watch the daemon without being its parent: `wait` only works for children of
@@ -110,9 +92,6 @@ _tailscale_monitor_daemon() {
   _tailscale_warn "Tailscale daemon exited; Tailscale is offline until the add-on restarts"
 }
 
-# Ask the local daemon for its backend state. Command failure, malformed JSON
-# or a missing field returns an empty state so bring-up falls back to passing
-# the configured auth key instead of blocking.
 _tailscale_backend_state() {
   local run_as_dev="$1" json=""
 
@@ -147,27 +126,18 @@ _tailscale_clear_stale_serve_route() {
   return 0
 }
 
-# Attempt the stale-route cleanup in the background so a configured start that
-# never reaches `tailscale up` still makes the best-effort attempt without
-# delaying T3 Code.
 _tailscale_spawn_serve_cleanup() {
   local run_as_dev="$1" serve_effective="$2"
 
   ( _tailscale_clear_stale_serve_route "${run_as_dev}" "${serve_effective}" ) </dev/null &
 }
 
-# Background worker: bring the node up with a bounded timeout and log the
-# outcome. Runs after tailscale_start returned, so T3 Code is never delayed.
 _tailscale_up() {
   local run_as_dev="$1" hostname="$2" force_reauth="$3" serve_effective="$4"
   local backend_state=""
   local -a up_args=(up --ssh "--hostname=${hostname}" --accept-dns=false)
 
   if [ "${force_reauth}" = "true" ]; then
-    # Recovery switch: re-authenticate even when the node reports Running,
-    # so a node whose key expired or whose one-off key was replaced can be
-    # re-enrolled with the currently configured key. The key reaches the CLI
-    # through the 0600 file, never through argv or the log.
     up_args+=(--force-reauth "--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}")
     bashio::log.info "Tailscale force re-authentication requested: re-authenticating with the configured auth key"
   else
@@ -195,22 +165,16 @@ _tailscale_up() {
     bashio::log.info "Tailscale up: hostname ${hostname}, Tailscale SSH enabled"
   fi
 
-  # Best-effort, after the bring-up attempt so it never delays `tailscale up`,
-  # and inside this background worker so it never delays T3 Code startup.
   _tailscale_clear_stale_serve_route "${run_as_dev}" "${serve_effective}"
   return 0
 }
 
-# Background worker for a slow daemon: keep polling for its socket while the
-# daemon stays alive, then run the normal bring-up. The daemon monitor owns
-# the exit warning, so this worker returns silently if the daemon exits first,
-# still attempting the stale-route cleanup before it goes.
 _tailscale_wait_and_up() {
   local pid="$1" run_as_dev="$2" hostname="$3" force_reauth="$4"
-  local serve_effective="$5" socket_status=0
+  local serve_effective="$5" socket_status="${TAILSCALE_SOCKET_READY}"
 
   _tailscale_wait_for_socket "${pid}" none || socket_status=$?
-  if [ "${socket_status}" -ne 0 ]; then
+  if [ "${socket_status}" -ne "${TAILSCALE_SOCKET_READY}" ]; then
     _tailscale_clear_stale_serve_route "${run_as_dev}" "${serve_effective}"
     return 0
   fi
@@ -220,7 +184,7 @@ _tailscale_wait_and_up() {
 tailscale_start() {
   local run_as_dev="$1" dev_uid="$2" dev_gid="$3" auth_key="$4"
   local hostname="$5" force_reauth="$6" serve_effective="$7"
-  local socket_status=0 daemon_pid
+  local socket_status="${TAILSCALE_SOCKET_READY}" daemon_pid
 
   if ! bashio::var.has_value "${auth_key}"; then
     bashio::log.info "Tailscale disabled: no auth key configured"
@@ -235,8 +199,6 @@ tailscale_start() {
     return 0
   fi
 
-  # Launch the daemon synchronously so it exists before run.sh execs T3, then
-  # hand its supervision to a background monitor.
   bashio::log.info "Starting Tailscale daemon (userspace networking, state=${TAILSCALE_STATE_DIR})"
   "${run_as_dev}" tailscaled \
     --tun=userspace-networking \
@@ -245,7 +207,7 @@ tailscale_start() {
   daemon_pid=$!
 
   _tailscale_wait_for_socket "${daemon_pid}" || socket_status=$?
-  if [ "${socket_status}" -eq 1 ]; then
+  if [ "${socket_status}" -eq "${TAILSCALE_SOCKET_DAEMON_EXITED}" ]; then
     _tailscale_warn "Tailscale daemon exited before opening ${TAILSCALE_SOCKET}; continuing without Tailscale"
     _tailscale_spawn_serve_cleanup "${run_as_dev}" "${serve_effective}"
     return 0
@@ -253,17 +215,12 @@ tailscale_start() {
 
   _tailscale_monitor_daemon "${daemon_pid}" </dev/null &
 
-  if [ "${socket_status}" -eq 2 ]; then
-    # The daemon is alive but slow: keep polling in the background and run the
-    # normal bring-up once the socket appears. T3 Code starts now.
+  if [ "${socket_status}" -eq "${TAILSCALE_SOCKET_TIMEOUT}" ]; then
     ( _tailscale_wait_and_up "${daemon_pid}" "${run_as_dev}" "${hostname}" "${force_reauth}" "${serve_effective}" ) </dev/null &
     _tailscale_warn "Tailscale daemon did not open ${TAILSCALE_SOCKET} within ${TAILSCALE_SOCKET_WAIT_SECONDS}s; continuing startup and waiting in the background"
     return 0
   fi
 
-  # Detach the worker's stdin and return immediately: T3 Code starts now, and
-  # the worker logs `tailscale up` success, failure or timeout whenever it
-  # settles.
   ( _tailscale_up "${run_as_dev}" "${hostname}" "${force_reauth}" "${serve_effective}" ) </dev/null &
   bashio::log.info "Tailscale bring-up continues in the background; T3 Code startup is not blocked"
   return 0

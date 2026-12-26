@@ -8,7 +8,6 @@ reset_test_paths
 
 AUTH_KEY_ARG="--auth-key=file:${TAILSCALE_AUTH_KEY_FILE}"
 
-# Expected `tailscale up` argv, with optional trailing arguments.
 expected_up() {
   local hostname="$1"
   shift
@@ -18,8 +17,6 @@ expected_up() {
   fi
 }
 
-# `tailscale status --json` probes also log to tailscale.log; assert against
-# the up invocations only.
 tailscale_up_lines() {
   grep '^tailscale up ' "${TEST_TMP}/tailscale.log" 2>/dev/null || true
 }
@@ -28,14 +25,10 @@ last_tailscale_up() {
   tailscale_up_lines | tail -n 1
 }
 
-# The Serve cleanup invocation also logs to tailscale.log; assert against the
-# Serve invocations only.
 tailscale_serve_lines() {
   grep '^tailscale serve ' "${TEST_TMP}/tailscale.log" 2>/dev/null || true
 }
 
-# Kill the boot process group (daemon stub and background workers) so no
-# worker outlives the test.
 stop_test_tailscaled() {
   cleanup_boot_processes
   rm -f "${TEST_TMP}/tailscaled.pid"
@@ -120,7 +113,6 @@ test_disabled_serve_clears_stale_https_root_route_as_dev() {
     *funnel*) fail "Funnel invoked" ;;
   esac
 
-  # T3 Code still starts unchanged, without --tailscale-serve, after cleanup.
   assert_eq "$(cat "${TEST_TMP}/t3.log")" \
     "t3 --mode web --host 0.0.0.0 --port 4096 --base-dir ${T3_HOME} --no-browser --auto-bootstrap-project-from-cwd ${TEST_TMP}/workspace"
   assert_no_secret_in_logs "${secret}"
@@ -317,10 +309,8 @@ test_force_reauth_reauthenticates_with_configured_key() {
   local secret="tskey-auth-ROTATED-789"
   CONFIG_VALUES[tailscale_auth_key]="${secret}"
   CONFIG_VALUES[tailscale_force_reauth]="true"
-  # Even a node that reports Running must re-authenticate when requested.
   export STUB_TAILSCALE_BACKEND_STATE="Running"
 
-  # A persisted (but expired) node registration must not stop the recovery.
   mkdir -p "${TAILSCALE_STATE_DIR}"
   printf 'expired-state\n' > "${TAILSCALE_STATE_FILE}"
 
@@ -401,8 +391,6 @@ test_daemon_failure_warns_and_t3_still_starts() {
 
   wait_for_log "${BOOT_OUT}" "Tailscale daemon exited before opening"
   assert_contains "$(cat "${BOOT_OUT}")" "continuing without Tailscale"
-  # No `tailscale status` or `up` runs without a daemon, but the configured
-  # stale-route cleanup is still attempted in the background.
   wait_for_log "${TEST_TMP}/tailscale.log" "tailscale serve --https=443 --set-path=/ off"
   assert_eq "$(cat "${TEST_TMP}/tailscale.log")" \
     "tailscale serve --https=443 --set-path=/ off"
@@ -458,7 +446,6 @@ test_hanging_daemon_does_not_block_t3_launch() {
 
   wait_for_log "${BOOT_OUT}" "did not open"
   assert_contains "$(cat "${BOOT_OUT}")" "waiting in the background"
-  # The daemon never opened the socket, so bring-up has not run.
   assert_no_file "${TEST_TMP}/tailscale.log"
 
   assert_contains "$(cat "${TEST_TMP}/t3.log")" "t3 --mode web"

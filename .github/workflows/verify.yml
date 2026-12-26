@@ -45,9 +45,6 @@ jobs:
   changelog:
     name: Require a CHANGELOG entry
     runs-on: ubuntu-latest
-    # The release PR drains `## Unreleased` by design, so it cannot add a bullet.
-    # It carries the `release` label (and the workflow force-pushes the branch),
-    # which exempts it here; `skip-changelog` opts an internal change out.
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.ref != 'chore/dependency-sweep' &&
@@ -56,7 +53,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The gate compares the Unreleased section with the pull request base.
           fetch-depth: 0
       - name: Require a CHANGELOG entry
         run: python3 scripts/verify-changelog.py --base "${{ github.event.pull_request.base.sha }}"

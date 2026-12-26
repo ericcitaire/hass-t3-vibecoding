@@ -1,14 +1,5 @@
 name: Release
 
-# Compares the versions pinned in the image with the versions published
-# upstream, folds the CHANGELOG's `## Unreleased` section into a version entry,
-# and opens (or refreshes) the release PR. Merging that PR publishes a new
-# add-on version, because the Supervisor pulls the image tagged with `version`
-# from config.yaml.
-#
-# Weekly: release when a component moved or Unreleased has content.
-# Monthly: also publish a package refresh, to pick up Debian/apt security fixes.
-# Both can be run by hand, see DOCS.md.
 
 on:
   schedule:
@@ -51,7 +42,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The monthly guard reads when the add-on version last moved.
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
@@ -74,9 +64,6 @@ jobs:
             force=true
           fi
 
-          # The monthly refresh yields to an open release PR and to a release
-          # published in the previous week, so that two runs never propose two
-          # versions for the same upstream change.
           if [ "${EVENT_NAME}" = "schedule" ] && [ "${SCHEDULE}" = "0 6 1 * *" ]; then
             open="$(gh pr list --head "${branch}" --state open --json number --jq 'length')"
             if [ "${open}" = "0" ]; then

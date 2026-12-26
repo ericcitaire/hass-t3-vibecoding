@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Shared setup and assertions for the add-on shell module tests.
 # shellcheck disable=SC2034 # shared globals consumed by the sourced test files
 
 HELPERS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,7 +11,6 @@ BOOT_OUT="${TEST_TMP}/boot.out"
 EVENTS_FILE="${TEST_TMP}/events.log"
 : > "${TEST_TMP}/boot.pgids"
 
-# --- Boot process-group cleanup -------------------------------------------
 
 _boot_group_alive() {
   local pgid="$1"
@@ -23,10 +21,6 @@ _boot_group_alive() {
     awk -v pgid="${pgid}" '$2 == pgid && $1 !~ /^Z/ { found = 1 } END { exit(found ? 0 : 1) }'
 }
 
-# Kill every process group launched by run_boot in this test run. Each boot
-# runs in its own session with setsid so background workers (socat, tailscaled,
-# tailscale monitors and bring-up workers) can be terminated together and never
-# leak into the next test.
 cleanup_boot_processes() {
   local pgid deadline
 
@@ -51,11 +45,7 @@ cleanup_boot_processes() {
 
 trap 'cleanup_boot_processes; rm -rf "${TEST_TMP}"' EXIT
 
-# --- PATH command stubs ----------------------------------------------------
 
-# Shared recorder sourced by command stubs: logs the raw argv, appends a
-# `stub:<name>` event for ordering assertions and snapshots the environment
-# the stub observed. The log file is named after the command.
 cat > "${TEST_TMP}/stub-lib.sh" <<EOF
 record_stub_invocation() {
   local name="\$1"
@@ -129,11 +119,6 @@ printf 'chown %s\n' "\$*" >> "${TEST_TMP}/chown.log"
 exit 0
 EOF
 
-# tailscaled stub: records its argv and pid, persists a state file, opens the
-# socket path it was given, then stays alive (like a real daemon) unless told
-# to exit. STUB_TAILSCALED_SOCKET_DELAY delays the socket to simulate a slow
-# daemon; STUB_TAILSCALED_EXIT_AFTER_SOCKET makes it exit later, after the
-# socket opened, so the daemon-exit monitor can be observed.
 cat > "${STUB_DIR}/tailscaled" <<EOF
 #!/usr/bin/env bash
 # shellcheck source=/dev/null
@@ -169,8 +154,6 @@ fi
 exec sleep "\${STUB_TAILSCALED_SLEEP:-30}"
 EOF
 
-# tailscale stub: records its argv, answers `status --json` with a configurable
-# BackendState, and simulates up success, failure or hang.
 cat > "${STUB_DIR}/tailscale" <<EOF
 #!/usr/bin/env bash
 # shellcheck source=/dev/null
@@ -197,12 +180,9 @@ EOF
 
 chmod +x "${STUB_DIR}"/*
 
-# --- Fake bashio and boot child -------------------------------------------
 
 declare -A CONFIG_VALUES=()
 
-# Fake bashio sourced by the boot child; config values come from the snapshot
-# written by run_boot and logs keep the same files the old in-process shim used.
 cat > "${TEST_TMP}/bashio.sh" <<EOF
 #!/usr/bin/env bash
 bashio::config() {
@@ -236,8 +216,6 @@ bashio::log.warning() {
 }
 EOF
 
-# Fresh child shell for one boot. startup_boot ends in exec of T3, so every
-# test owns a separate process that becomes the T3 stub.
 cat > "${TEST_TMP}/boot.sh" <<EOF
 #!/usr/bin/env bash
 set -e
@@ -253,11 +231,7 @@ startup_boot
 EOF
 chmod +x "${TEST_TMP}/boot.sh"
 
-# --- Test paths and boot harness ------------------------------------------
 
-# Point persistent Tailscale state, key and socket paths at the test temp dir
-# and keep waits short so the suites never sleep for long or touch /data or
-# /var/run.
 reset_tailscale_env() {
   export TAILSCALE_STATE_DIR="${TEST_TMP}/data/tailscale"
   export TAILSCALE_STATE_FILE="${TAILSCALE_STATE_DIR}/tailscaled.state"
@@ -314,9 +288,6 @@ snapshot_boot_config() {
   printf '%s' "${directory}"
 }
 
-# Run startup_boot once in a fresh child shell with the current CONFIG_VALUES
-# and test environment. Output goes to a file because background workers may
-# still write after the child execs T3.
 run_boot() {
   local config_dir pid pgid status=0 var
   local -a child_env=() child_vars=()
@@ -355,7 +326,6 @@ run_boot() {
   fi
 }
 
-# --- Assertions ------------------------------------------------------------
 
 TESTS_RUN=0
 TESTS_FAILED=0
@@ -417,9 +387,6 @@ assert_no_env_entry() {
   fi
 }
 
-# Wait, with a bounded deadline, for a line matching a fixed string to appear in
-# a file. Background workers write log lines asynchronously, so tests poll the
-# log instead of sleeping for a guessed duration.
 wait_for_log() {
   local file="$1" pattern="$2" timeout="${3:-5}"
   local deadline=$((SECONDS + timeout))

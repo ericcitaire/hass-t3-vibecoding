@@ -21,10 +21,6 @@ COPY browser-packages.txt /tmp/t3-browser-packages.txt
 # `python3-reportlab` generates new PDFs.
 # They are Debian packages because the image's Python is externally managed:
 # `pip install` fails without `--break-system-packages`.
-# Agents also inventory and diagnose the home LAN from the integrated terminal,
-# so the image ships the usual Debian network toolbox instead of forcing them
-# to rewrite TCP, DNS, mDNS and SSH probes in Python. This is a white-hat
-# diagnostics set, not an offensive distribution: no Metasploit, sqlmap or
 # payload framework. `bind9-dnsutils` is named explicitly because `dnsutils` is
 # only a virtual package in trixie; it provides `dig`, `nslookup` and `host`.
 # Debian trixie's setcap expects a capability before every filename, so each

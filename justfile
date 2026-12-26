@@ -1,4 +1,3 @@
-# Task runner for the Home Assistant add-on. Install just: https://github.com/casey/just
 set shell := ["bash", "-uc"]
 
 default:

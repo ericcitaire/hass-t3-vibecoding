@@ -281,7 +281,6 @@ def manual_pin_components(
     )
 
 
-# ---------------------------------------------------------------- versions
 
 
 def parse_version(value: str) -> tuple[int, int, int]:
@@ -320,7 +319,6 @@ def next_version(current: str, kind: str) -> str:
     raise ValueError(f"unknown release kind: {kind!r}")
 
 
-# ------------------------------------------------------------- Dockerfile
 
 
 def read_args(text: str) -> dict[str, str]:
@@ -346,7 +344,6 @@ def write_arg(text: str, name: str, value: str) -> str:
     return rewritten
 
 
-# -------------------------------------------------------------- config.yaml
 
 
 def read_config_version(text: str) -> str:
@@ -372,7 +369,6 @@ def read_image(text: str) -> str:
     return match.group("image")
 
 
-# ------------------------------------------------------------------- DOCS
 
 
 def docs_versions(
@@ -401,7 +397,6 @@ def rewrite_docs_versions(text: str, component: Component, previous: str, latest
     return text
 
 
-# -------------------------------------------------------------- CHANGELOG
 
 
 def changelog_versions(text: str) -> list[str]:
@@ -546,7 +541,6 @@ REFRESH_BULLET = (
 )
 
 
-# -------------------------------------------------------------- coherence
 
 
 def read_surfaces(root: Path) -> dict[str, str]:
