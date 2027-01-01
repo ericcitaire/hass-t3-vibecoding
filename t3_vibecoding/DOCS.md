@@ -33,7 +33,7 @@ the harness, as a **non-root** user `dev` (uid/gid 1000).
   clients were left out because they need a running daemon. This is a white-hat
   toolbox, not an offensive distribution: no Metasploit, sqlmap or payload
   framework is installed.
-- `@opencode/cli` 2.6.7 (OpenCode 2), `t3` 0.1.18,
+- `@opencode/cli` 2.7.0 (OpenCode 2), `t3` 0.1.18,
   `@anthropic-ai/claude-code` 2.1.358 (Claude Code CLI),
   `@openai/codex` 0.180.0 (Codex CLI) and `@github/copilot` 1.0.129 (GitHub
   Copilot CLI): pinned stable versions, installed globally with npm. Claude Code
