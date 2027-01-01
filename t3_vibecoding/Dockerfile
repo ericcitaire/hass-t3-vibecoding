@@ -57,7 +57,7 @@ RUN apt-get update \
  && ln -sf "$(command -v fdfind)" /usr/local/bin/fd \
  && rm -rf /var/lib/apt/lists/*
 
-ARG OPENCODE_VERSION=2.6.7
+ARG OPENCODE_VERSION=2.7.0
 ARG T3_VERSION=0.1.18
 # Claude Code and Codex are the CLIs behind T3's `claudeAgent` and `codex`
 # drivers; the GitHub Copilot and Cloudflare CLIs are for use from the

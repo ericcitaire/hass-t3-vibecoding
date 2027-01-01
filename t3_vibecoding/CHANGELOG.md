@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.27.0
+
 ### Added
 
 - Add the Cloudflare CLI (`cf`, also installed as `cloudflare`) to the bundled
@@ -9,6 +11,12 @@
   version stamp and startup log. Sign in with `cf auth login --no-browser` or
   provide `CLOUDFLARE_API_TOKEN` through `env_vars`; profiles persist under
   `/data/home`.
+
+### Bundled components
+
+- Update `@opencode/cli` from 2.6.7 to **2.7.0** (the `OPENCODE_VERSION` build
+  arg default). Release notes:
+  https://www.npmjs.com/package/@opencode/cli/v/2.7.0
 
 ## 0.26.0
 
